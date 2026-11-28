@@ -288,11 +288,16 @@ auto-deploys via GitHub Actions ([.github/workflows/fly-deploy.yml](.github/work
   a change to the tests or the CI runs the checks that read it and releases nothing,
   since the image would be the same. Anything else builds and deploys. A manual run
   from the Actions tab always does everything.
-- **Two jobs at most**, since GitHub bills each job a whole minute: the **checks**
-  (format, lint, both type checks, tests), then one that **builds, deploys and names
-  the release**.
-- **The release** runs only when the checks have passed, so a push with a failing
-  test never reaches production. The image is built on the deploy job's own runner.
+- **Two jobs at most**, since GitHub bills each job a whole minute: the **checks and
+  the image** (format, lint, both type checks and tests, while Fly's builder builds the
+  image behind them), then one that **releases it and names the release**.
+- **The release** runs only when the checks have passed and the image has built, so a
+  push with a failing test never reaches production.
+- **The checks run in a sandbox**, because their job now holds Fly's token for the
+  build: the modules are installed with scripts off, and the checks run as a user who
+  cannot `sudo`, in a copy of the checkout, from an empty environment
+  (`.github/scripts/sandbox.sh`). That user also fetches the SQLite driver's binary,
+  which the driver's own install script would otherwise have fetched.
 - Runs are queued one at a time, so an older commit cannot deploy over a newer one.
 - **Each deploy is named.** The deploy job's last steps ask the couch-gag service for
   this repo's next Simpsons episode, then create a tag such as

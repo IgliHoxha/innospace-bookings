@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 // No test can run a deploy, so the lines a restore point rests on are pinned as text.
 const workflow = readFileSync(".github/workflows/fly-deploy.yml", "utf8");
 const RELEASE =
-  'flyctl deploy --image "registry.fly.io/innospace-bookings:sha-${GITHUB_SHA}"';
+  'flyctl deploy --image "registry.fly.io/innospace-bookings:$IMAGE_LABEL"';
 // A step that was a block of shell is a file the workflow runs, read here where the block was.
 const step = (name: string) =>
   readFileSync(`.github/scripts/${name}.sh`, "utf8");
@@ -73,7 +73,10 @@ describe("the restore point before a release", () => {
 
   it("reads the live commit off the image's tag, with or without its prefix", () => {
     expect(decide).toContain("sed 's/^sha-//'");
-    expect(workflow).toMatch(/--image-label "sha-\$\{GITHUB_SHA\}"/);
+    expect(workflow).toMatch(
+      /^env:\n {2}# .+\n {2}IMAGE_LABEL: sha-\$\{\{ github\.sha \}\}$/m,
+    );
+    expect(step("build-image")).toContain('--image-label "$IMAGE_LABEL"');
   });
 
   it("is taken anyway on a manual run, an image no commit names or a missing answer", () => {
@@ -142,13 +145,14 @@ describe("what a push runs", () => {
       .filter((line) => line && !line.startsWith("#"));
 
   // A job bills a whole minute however short, so nothing starts only to decide or to hand on.
-  it("is two jobs at most: the checks, and the build with its release and its name", () => {
+  it("is two jobs at most: the checks with the image, and the release with its name", () => {
     const jobs = [...workflow.matchAll(/^ {2}([\w-]+):\n {4}name: /gm)];
     expect(jobs.map((m) => m[1])).toEqual(["check", "deploy"]);
-    expect(deploy).toContain("flyctl deploy --build-only --push --remote-only");
-    expect(deploy.indexOf("--build-only")).toBeLessThan(
-      deploy.indexOf("- name: Can this release change"),
+    expect(step("build-image")).toContain(
+      "flyctl deploy --build-only --push --remote-only",
     );
+    expect(deploy).not.toContain("--build-only");
+    expect(workflow.match(/flyctl deploy /g)).toHaveLength(1);
     // A tag marks a build that reached production, so the name comes after the release.
     expect(deploy.indexOf("release-name.sh")).toBeGreaterThan(
       deploy.indexOf(RELEASE),
@@ -277,14 +281,19 @@ describe("what a push runs", () => {
   });
 
   it("runs each check on the answer for the files it reads", () => {
+    const checks = step("checks");
     const needed = (answer: string) =>
       `steps.changed.outputs.${answer} != 'false'`;
-    expect(gate("npm run format:check")).toBe(needed("checks"));
-    expect(gate("npm run lint")).toBe(needed("code"));
-    expect(gate("npm run typecheck")).toBe(needed("app"));
-    expect(gate("npm run typecheck:tests")).toBe(needed("code"));
-    expect(gate("npm run test")).toBe(needed("checks"));
+    expect(check).toMatch(
+      new RegExp(
+        `if: ${needed("checks").replace(/[.$]/g, "\\$&")}\\n\\s+env:\\n\\s+CODE: \\$\\{\\{ steps\\.changed\\.outputs\\.code \\}\\}\\n\\s+APP: \\$\\{\\{ steps\\.changed\\.outputs\\.app \\}\\}\\n\\s+SANDBOX_ENV: CODE APP\\n\\s+run: bash \\.github/scripts/sandbox\\.sh checks\\.sh\\n`,
+      ),
+    );
+    expect(checks).toMatch(
+      /\nnpm run format:check\nif needed "\$\{CODE:-\}"; then npm run lint; fi\nif needed "\$\{APP:-\}"; then npm run typecheck; fi\nif needed "\$\{CODE:-\}"; then npm run typecheck:tests; fi\nnpm run test\n$/,
+    );
     // Only a plain "false" skips one, so an answer that went missing still runs it.
+    expect(checks).toContain('needed() { [ "${1:-}" != false ]; }');
     expect(check).not.toContain("== 'true'");
   });
 
@@ -313,10 +322,83 @@ describe("what a push runs", () => {
   });
 
   // Its dependencies are hundreds of packages nobody here wrote, and Fly's token reaches the database.
-  it("hands the checks no secret", () => {
-    expect(check).not.toContain("secrets.");
-    expect(check).not.toContain("flyctl");
+  it("runs no package as the user Fly's token belongs to", () => {
+    const runs = [...check.matchAll(/run: (.+)\n/g)].map((m) => m[1]);
+    expect(runs.filter((run) => /\b(npm|npx|make|node)\b/.test(run))).toEqual([
+      "npm ci --ignore-scripts",
+    ]);
+    expect(runs).toContain("bash .github/scripts/sandbox.sh checks.sh");
+    expect(check).toMatch(/fetch-depth: 0\n\s+persist-credentials: false/);
     expect(check).toMatch(/permissions:\n\s+contents: read\n\s+actions: read/);
+  });
+
+  it("holds Fly's token alone, and only in the step that builds", () => {
+    expect([...check.matchAll(/secrets\.(\w+)/g)].map((m) => m[1])).toEqual([
+      "FLY_API_TOKEN",
+    ]);
+    const steps = check.split(/\n {6}- /);
+    expect(
+      steps.find((one) => one.includes("image-in-background.sh start")),
+    ).toContain("FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}");
+    expect(
+      steps.find((one) => one.includes("sandbox.sh checks.sh")),
+    ).not.toMatch(/secrets\.|github\.token/);
+  });
+
+  // The modules are installed with scripts off, and this version of the driver fetches its binary in one.
+  it("fetches the sqlite binary inside the sandbox, where the driver's own script may run", () => {
+    const lock = JSON.parse(readFileSync("package-lock.json", "utf8")).packages;
+    const scripted = Object.keys(lock).filter(
+      (name) =>
+        lock[name].hasInstallScript && !lock[name].optional && !lock[name].dev,
+    );
+    expect(scripted).toEqual(["node_modules/better-sqlite3"]);
+    const checks = step("checks");
+    expect(checks).toContain(
+      "[ -f node_modules/better-sqlite3/build/Release/better_sqlite3.node ] || npm rebuild better-sqlite3\n",
+    );
+    expect(checks.indexOf("npm rebuild better-sqlite3")).toBeLessThan(
+      checks.indexOf("npm run test"),
+    );
+  });
+
+  // Fly's builder needs none of this runner's cores, so the build and the checks share its minutes.
+  it("builds the image behind the checks, only for a push that releases", () => {
+    const at = (words: string) => check.indexOf(words);
+    for (const verb of ["start", "wait"])
+      expect(check, verb).toMatch(
+        new RegExp(
+          `if: steps\\.changed\\.outputs\\.image != 'false'\\n(\\s+env:\\n\\s+FLY_API_TOKEN: .+\\n)?\\s+run: bash \\.github/scripts/image-in-background\\.sh ${verb}\\n`,
+        ),
+      );
+    expect(check).toMatch(
+      /setup-flyctl@[\w.]+\n\s+if: steps\.changed\.outputs\.image != 'false'\n/,
+    );
+    expect(at("image-in-background.sh start")).toBeGreaterThan(
+      at("changed-since-green.sh"),
+    );
+    expect(at("image-in-background.sh start")).toBeLessThan(
+      at("- uses: actions/setup-node@"),
+    );
+    expect(at("image-in-background.sh wait")).toBeGreaterThan(
+      at("sandbox.sh checks.sh"),
+    );
+    expect(check.split(/\n {6}- /).at(-1)).toContain(
+      "image-in-background.sh wait",
+    );
+    expect(step("image-in-background")).toContain(
+      'log="$RUNNER_TEMP/image.log"',
+    );
+    expect(step("build-image")).toContain('log="$RUNNER_TEMP/build.log"');
+  });
+
+  it("reads flyctl's own exit status through the log it tees, and retries only a dropped connection", () => {
+    const build = step("build-image");
+    expect(build).toContain('2>&1 | tee "$log" && exit 0');
+    expect(build).toContain("for attempt in 1 2 3; do");
+    expect(build).toContain(
+      "grep -qE 'rpc error: code = Unavailable|error reading from server: EOF' \"$log\" || exit 1",
+    );
   });
 
   // A job waits for a skipped one only when told to, and nothing here tells it.
@@ -331,7 +413,7 @@ describe("what a push runs", () => {
     expect(check).toContain(
       "key: modules-${{ runner.os }}-${{ runner.arch }}-node22-${{ hashFiles('package-lock.json') }}",
     );
-    expect(gate("npm ci")).toBe(
+    expect(gate("npm ci --ignore-scripts")).toBe(
       "steps.changed.outputs.checks != 'false' && steps.modules.outputs.cache-hit != 'true'",
     );
     expect(check).toContain("node-version: 22");
@@ -540,8 +622,8 @@ describe("the scripts the workflows run", () => {
   });
 });
 
-// The deploy job holds Fly's token and the backup keys, and a runner's own user can sudo to anything.
-describe("the sandbox the fetched package runs in", () => {
+// Both jobs hold Fly's token, and a runner's own user can sudo to anything.
+describe("the sandbox the packages run in", () => {
   const sandbox = step("sandbox");
 
   it("is a user of its own, started from an empty environment in a copy of the checkout", () => {
@@ -570,10 +652,9 @@ describe("the sandbox the fetched package runs in", () => {
     expect(sandbox).toContain('[ "${GITHUB_ACTIONS:-}" = true ] ||');
   });
 
-  // The checks run every dependency's code and stay as they were: no secret, so no sandbox to need.
-  it("is asked for by the description alone, since the checks still hold no secret", () => {
-    expect(section("check", "deploy")).not.toContain("sandbox");
-    expect(workflow).not.toContain("sandbox.sh");
+  it("is asked for by the checks and by the description, and by nothing else", () => {
+    expect(workflow.match(/sandbox\.sh /g)).toEqual(["sandbox.sh "]);
+    expect(section("check", "deploy")).toContain("sandbox.sh checks.sh");
     expect(
       sources(".github/scripts").filter((file) =>
         readFileSync(file, "utf8").includes('sandbox.sh" '),

@@ -24,6 +24,8 @@ let made = 0;
 // One record a call, its arguments kept apart, so a test reads exactly what a tool was handed.
 const RECORD = `rec=$(printf '%s\\037' "$(basename "$0")" "$@"); printf '%s\\036' "$rec" >> "$STUB_LOG"`;
 
+const COUNT = `n=$(cat "$STUB_DIR/$1.count" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" > "$STUB_DIR/$1.count"`;
+
 /** Each stands in for a tool a script calls, so no test reaches Fly, GitHub or couch-gag. */
 const STUBS: Record<string, string> = {
   curl: `for arg; do
@@ -42,8 +44,14 @@ case "$2" in
 esac`,
   flyctl: `case "$1" in
   image) [ -z "$STUB_FLY_DOWN" ] || exit 1; printf '[{"Tag":"%s"}]' "$STUB_TAG" ;;
+  deploy)
+    ${COUNT}
+    [ "$n" -gt "\${STUB_BUILD_FAILS:-0}" ] && exit 0
+    echo "\${STUB_BUILD_ERROR:-rpc error: code = Unavailable desc = closing}"
+    exit 1 ;;
 esac`,
-  npm: "exit 0",
+  npm: `case " $STUB_NPM_FAILS " in *" $2 "*) exit 1 ;; esac`,
+  sleep: "exit 0",
   copilot: `{ pwd; ls -A; } > "$STUB_DIR/copilot.cwd"
 env | cut -d= -f1 | sort > "$STUB_DIR/copilot.env"
 printf '%s' "$STUB_DRAFT"`,
@@ -53,7 +61,7 @@ printf '%s' "$STUB_DRAFT"`,
     shift 2
     if [ "$1" = env ] && [ "$2" = -i ]; then
       shift 2
-      exec env -i "STUB_LOG=$STUB_LOG" "STUB_DIR=$STUB_DIR" "STUB_DRAFT=$STUB_DRAFT" "$@"
+      exec env -i "STUB_LOG=$STUB_LOG" "STUB_DIR=$STUB_DIR" "STUB_DRAFT=$STUB_DRAFT" "STUB_NPM_FAILS=$STUB_NPM_FAILS" "$@"
     fi
     exec "$@" ;;
   pkill | useradd) exit 0 ;;
@@ -78,6 +86,12 @@ type Env = Record<string, string>;
 
 const text = (file: string): string =>
   existsSync(file) ? readFileSync(file, "utf8") : "";
+
+const callsIn = (io: string): string[][] =>
+  text(path.join(io, "calls"))
+    .split("\x1e")
+    .filter(Boolean)
+    .map((record) => record.split("\x1f").slice(0, -1));
 
 interface Extra {
   args?: string[];
@@ -124,10 +138,7 @@ function run(
     status: done.status,
     out: done.stdout + done.stderr,
     stdout: done.stdout,
-    calls: text(path.join(io, "calls"))
-      .split("\x1e")
-      .filter(Boolean)
-      .map((record) => record.split("\x1f").slice(0, -1)),
+    calls: callsIn(io),
     outputs: Object.fromEntries(
       text(path.join(io, "output"))
         .split("\n")
@@ -586,6 +597,219 @@ exit "\${CODE:-0}"`;
       const done = run("sandbox", env, dir, { args });
       expect(done.status, JSON.stringify([args, env])).not.toBe(0);
       expect(called(done, "sudo")).toEqual([]);
+    }
+  });
+});
+
+describe("the checks of a change", () => {
+  const BINARY =
+    "node_modules/better-sqlite3/build/Release/better_sqlite3.node";
+  const ALL = ["format:check", "lint", "typecheck", "typecheck:tests", "test"];
+  /** Runs the checks as the pipeline does, through the sandbox, with the modules as an install left them. */
+  const checks = (env: Env = {}, fetched = true): Run => {
+    const binary = path.join(dir, "workspace", BINARY);
+    mkdirSync(path.dirname(binary), { recursive: true });
+    if (fetched) writeFileSync(binary, "binary");
+    else rmSync(binary, { force: true });
+    return run("sandbox", { SANDBOX_ENV: "CODE APP", ...env }, dir, {
+      args: ["checks.sh"],
+    });
+  };
+  const ran = (done: Run): string[] =>
+    called(done, "npm")
+      .filter(([verb]) => verb === "run")
+      .map(([, name]) => name);
+
+  it("are all five unless an answer says plainly that one is not needed", () => {
+    const answers: Env[] = [
+      {},
+      { CODE: "true", APP: "true" },
+      { CODE: "", APP: "no" },
+    ];
+    for (const env of answers) {
+      const done = checks(env);
+      expect(done.status, JSON.stringify(env)).toBe(0);
+      expect(ran(done), JSON.stringify(env)).toEqual(ALL);
+    }
+  });
+
+  it("leave out the linter and both typechecks for a change that holds no code", () => {
+    expect(ran(checks({ CODE: "false", APP: "false" }))).toEqual([
+      "format:check",
+      "test",
+    ]);
+  });
+
+  it("leave out the app's typecheck alone for a change to the tests", () => {
+    expect(ran(checks({ CODE: "true", APP: "false" }))).toEqual(
+      ALL.filter((name) => name !== "typecheck"),
+    );
+  });
+
+  it("stop at the first that fails, and fail the step", () => {
+    for (const failing of ALL) {
+      const done = checks({ STUB_NPM_FAILS: failing });
+      expect(done.status, failing).not.toBe(0);
+      expect(ran(done).at(-1), failing).toBe(failing);
+    }
+  });
+
+  // The modules were installed with scripts off, and this driver fetches its binary in one.
+  it("fetch the sqlite binary first where the install left none, as the sandbox's user", () => {
+    const done = checks({}, false);
+    expect(done.status).toBe(0);
+    expect(called(done, "npm")[0]).toEqual(["rebuild", "better-sqlite3"]);
+    expect(ran(done)).toEqual(ALL);
+    const [user] = called(done, "sudo").filter(([verb]) => verb === "-u");
+    expect(user.slice(0, 4)).toEqual(["-u", "sandbox", "env", "-i"]);
+  });
+
+  it("fetch nothing where the binary is there, and check nothing when it cannot be had", () => {
+    expect(called(checks(), "npm")).not.toContainEqual([
+      "rebuild",
+      "better-sqlite3",
+    ]);
+    const done = checks({ STUB_NPM_FAILS: "better-sqlite3" }, false);
+    expect(done.status).not.toBe(0);
+    expect(ran(done)).toEqual([]);
+  });
+
+  it("are handed the two answers and none of the job's keys", () => {
+    const done = checks({ FLY_API_TOKEN: "fly-secret-value", CODE: "false" });
+    expect(done.status).toBe(0);
+    expect(done.calls.flat().join(" ")).not.toContain("fly-secret-value");
+  });
+});
+
+describe("the image behind the checks", () => {
+  const env = { FLY_API_TOKEN: "token", IMAGE_LABEL: `sha-${SHA}` };
+  const behind = (extra: Env = {}): { wait: Run; built: string[][] } => {
+    const start = run("image-in-background", { ...env, ...extra }, dir, {
+      args: ["start"],
+    });
+    expect(start.status).toBe(0);
+    const wait = run("image-in-background", {}, dir, { args: ["wait"] });
+    return {
+      wait,
+      built: callsIn(start.io).filter(([tool]) => tool === "flyctl"),
+    };
+  };
+
+  it("is built while the job goes on, and the wait ends on its success with its log", () => {
+    const { wait, built } = behind();
+    expect(wait.status).toBe(0);
+    expect(built.map(([, verb]) => verb)).toEqual(["deploy"]);
+  });
+
+  it("returns at once from the start, saying where the result will be read", () => {
+    const start = run("image-in-background", env, dir, { args: ["start"] });
+    expect(start.status).toBe(0);
+    expect(start.out).toContain("building behind the checks");
+    expect(run("image-in-background", {}, dir, { args: ["wait"] }).status).toBe(
+      0,
+    );
+  });
+
+  it("fails the wait, with the builder's words, when the build failed", () => {
+    const { wait, built } = behind({
+      STUB_BUILD_FAILS: "1",
+      STUB_BUILD_ERROR: "Type error: Property 'x' does not exist",
+    });
+    expect(wait.status).toBe(1);
+    expect(wait.out).toContain("Type error: Property 'x' does not exist");
+    expect(built).toHaveLength(1);
+  });
+
+  it("fails the wait when the build is gone and left no result", () => {
+    writeFileSync(path.join(dir, "image.pid"), "99999999");
+    writeFileSync(path.join(dir, "image.log"), "the builder's last line\n");
+    const done = run("image-in-background", {}, dir, { args: ["wait"] });
+    expect(done.status).toBe(1);
+    expect(done.out).toContain("the builder's last line");
+    expect(done.out).toContain("::error::The image build stopped");
+  });
+
+  it("does not start without the token or the label, and takes start or wait alone", () => {
+    for (const missing of ["FLY_API_TOKEN", "IMAGE_LABEL"]) {
+      const done = run("image-in-background", { ...env, [missing]: "" }, dir, {
+        args: ["start"],
+      });
+      expect(done.status, missing).not.toBe(0);
+    }
+    expect(run("image-in-background", env).status).toBe(2);
+    expect(
+      run("image-in-background", env, dir, { args: ["stop"] }).status,
+    ).toBe(2);
+  });
+});
+
+describe("the image build", () => {
+  const env = { FLY_API_TOKEN: "token", IMAGE_LABEL: `sha-${SHA}` };
+  const dropped = (done: Run): RegExpMatchArray | null =>
+    done.out.match(/::warning::The builder dropped the connection[^\n]+/g);
+
+  it("builds and pushes the image under this commit's label", () => {
+    const done = run("build-image", env);
+    expect(done.status).toBe(0);
+    expect(called(done, "flyctl")).toEqual([
+      [
+        "deploy",
+        "--build-only",
+        "--push",
+        "--remote-only",
+        "--image-label",
+        `sha-${SHA}`,
+        "--config",
+        "fly.toml.example",
+      ],
+    ]);
+    expect(called(done, "sleep")).toEqual([]);
+  });
+
+  it("tries again when the builder drops the connection, with a warning each time", () => {
+    for (const STUB_BUILD_ERROR of [
+      "rpc error: code = Unavailable desc = closing",
+      "error reading from server: EOF",
+    ]) {
+      const done = run("build-image", {
+        ...env,
+        STUB_BUILD_FAILS: "2",
+        STUB_BUILD_ERROR,
+      });
+      expect(done.status, STUB_BUILD_ERROR).toBe(0);
+      expect(called(done, "flyctl")).toHaveLength(3);
+      expect(dropped(done)).toEqual([
+        "::warning::The builder dropped the connection (attempt 1 of 3), retrying.",
+        "::warning::The builder dropped the connection (attempt 2 of 3), retrying.",
+      ]);
+      expect(called(done, "sleep")).toEqual([["20"], ["20"]]);
+    }
+  });
+
+  it("fails at once on a real build error, showing it", () => {
+    const done = run("build-image", {
+      ...env,
+      STUB_BUILD_FAILS: "1",
+      STUB_BUILD_ERROR: "Type error: Property 'x' does not exist",
+    });
+    expect(done.status).toBe(1);
+    expect(done.out).toContain("Type error: Property 'x' does not exist");
+    expect(called(done, "flyctl")).toHaveLength(1);
+    expect(called(done, "sleep")).toEqual([]);
+  });
+
+  it("fails once the connection has dropped three times", () => {
+    const done = run("build-image", { ...env, STUB_BUILD_FAILS: "3" });
+    expect(done.status).toBe(1);
+    expect(called(done, "flyctl")).toHaveLength(3);
+    expect(dropped(done)).toHaveLength(3);
+  });
+
+  it("does not run without the token or the label", () => {
+    for (const missing of ["FLY_API_TOKEN", "IMAGE_LABEL"]) {
+      const done = run("build-image", { ...env, [missing]: "" });
+      expect(done.status, missing).not.toBe(0);
+      expect(called(done, "flyctl")).toEqual([]);
     }
   });
 });

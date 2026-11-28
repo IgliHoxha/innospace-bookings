@@ -24,30 +24,44 @@ concurrency:
 permissions:
   contents: read
 
-# A job bills whole minutes, so a push starts as few as it can: one for the checks,
-# and for a change to the image one that builds, deploys and names the release.
+env:
+  # The image carries its commit as its label, which is how the backup's question knows what is live.
+  IMAGE_LABEL: sha-${{ github.sha }}
+
+# A job bills whole minutes, so a push starts as few as it can: one for the checks and
+# the image, and for a change to the image one that releases it and names the release.
 jobs:
-  # Holds no secret: its dependencies are hundreds of packages nobody here wrote.
+  # One runner for both: Fly's builder builds the image while this one's cores run the checks.
   check:
-    name: Format, lint, types and tests
+    name: Checks and image
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     permissions:
       contents: read
       actions: read # the last green run is read from this workflow's own history
     outputs:
       image: ${{ steps.changed.outputs.image }}
     steps:
+      # Whole history for the diff below, and no token left in the folder the checks are copied from.
       - uses: actions/checkout@v7
         with:
-          fetch-depth: 0 # the diff below reaches back to the last commit that passed
+          fetch-depth: 0
+          persist-credentials: false
       # Decided here, on the runner the checks use, so no job starts only to decide.
       - name: What does this push need?
         id: changed
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash .github/scripts/changed-since-green.sh
-      # Only a plain "false" skips a step below, so a missing answer never skips a check.
+      # Only a plain "false" skips a step below, so a missing answer never skips a check or a build.
+      - uses: superfly/flyctl-actions/setup-flyctl@1.6
+        if: steps.changed.outputs.image != 'false'
+      # Started before Node is set up, so the builder has its head start on the checks.
+      - name: Start the image build behind the checks
+        if: steps.changed.outputs.image != 'false'
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+        run: bash .github/scripts/image-in-background.sh start
       - uses: actions/setup-node@v7
         if: steps.changed.outputs.checks != 'false'
         with:
@@ -59,31 +73,31 @@ jobs:
         with:
           path: node_modules
           key: modules-${{ runner.os }}-${{ runner.arch }}-node22-${{ hashFiles('package-lock.json') }}
-      - run: npm ci
+      # Scripts off: no package's own code runs as the user Fly's token belongs to.
+      - run: npm ci --ignore-scripts
         if: steps.changed.outputs.checks != 'false' && steps.modules.outputs.cache-hit != 'true'
-      # Prettier reads the workflows and the suite reads nearly every file, so both always run.
-      - run: npm run format:check
+      # The packages run as a user who cannot sudo, so Fly's token above stays out of their reach.
+      - name: Format, lint, types and tests
         if: steps.changed.outputs.checks != 'false'
-      # ESLint and the tests' typecheck read code, which .github holds none of.
-      - run: npm run lint
-        if: steps.changed.outputs.code != 'false'
-      # The app's typecheck leaves the tests out, so a change to them alone skips it.
-      - run: npm run typecheck
-        if: steps.changed.outputs.app != 'false'
-      - run: npm run typecheck:tests
-        if: steps.changed.outputs.code != 'false'
-      - run: npm run test
-        if: steps.changed.outputs.checks != 'false'
+        env:
+          CODE: ${{ steps.changed.outputs.code }}
+          APP: ${{ steps.changed.outputs.app }}
+          SANDBOX_ENV: CODE APP
+        run: bash .github/scripts/sandbox.sh checks.sh
+      # Last, so the job fails on a broken image and nothing is released without one.
+      - name: The image built
+        if: steps.changed.outputs.image != 'false'
+        run: bash .github/scripts/image-in-background.sh wait
 
-  # Builds, backs up, releases and names it on one runner, and only once the checks have passed.
+  # Backs up, releases the image the check job pushed and names it, and only once the checks have passed.
   deploy:
-    name: Build, deploy and name it
+    name: Release and name it
     needs: check
     # Never starts when the image would match the live one, so nothing is built, released or named.
     # Anything but a plain "false" releases, so a missing answer never leaves a change behind.
     if: needs.check.outputs.image != 'false'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 15
     permissions:
       contents: write # the tag and the GitHub release; the default token is read-only
       copilot-requests: write # Copilot words the description, billed to the owner's seat
@@ -94,12 +108,6 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - uses: superfly/flyctl-actions/setup-flyctl@1.6
-      # fly.toml is gitignored (config lives in `fly secrets`); the committed
-      # fly.toml.example carries the non-secret app config CI deploys with.
-      - name: Build image
-        run: flyctl deploy --build-only --push --remote-only --image-label "sha-${GITHUB_SHA}" --config fly.toml.example
-        env:
-          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
       # A release may change the data one way, so one that can touch the volume is backed up first.
       - name: Can this release change what is on the volume?
         id: touches
@@ -116,7 +124,8 @@ jobs:
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
         # The script stops the job on any failure, so nothing goes out without a copy that opens.
         run: bash .github/scripts/backup-db.sh "pre-release-${GITHUB_SHA::7}"
-      - run: flyctl deploy --image "registry.fly.io/innospace-bookings:sha-${GITHUB_SHA}" --ha=false --config fly.toml.example
+      # fly.toml is gitignored (config lives in `fly secrets`); the committed example carries what CI deploys with.
+      - run: flyctl deploy --image "registry.fly.io/innospace-bookings:$IMAGE_LABEL" --ha=false --config fly.toml.example
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
 
