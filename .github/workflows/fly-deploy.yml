@@ -25,7 +25,7 @@ permissions:
   contents: read
 
 # A job bills whole minutes, so a push starts as few as it can: one for the checks,
-# and for a change to the image one that builds and deploys and one that names it.
+# and for a change to the image one that builds, deploys and names the release.
 jobs:
   # Holds no secret: its dependencies are hundreds of packages nobody here wrote.
   check:
@@ -75,19 +75,24 @@ jobs:
       - run: npm run test
         if: steps.changed.outputs.checks != 'false'
 
-  # Builds, backs up and releases on one runner, and only once the checks have passed.
+  # Builds, backs up, releases and names it on one runner, and only once the checks have passed.
   deploy:
-    name: Build and deploy
+    name: Build, deploy and name it
     needs: check
-    # Never starts when the image would match the live one, and the naming job then skips too.
+    # Never starts when the image would match the live one, so nothing is built, released or named.
     # Anything but a plain "false" releases, so a missing answer never leaves a change behind.
     if: needs.check.outputs.image != 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    permissions:
+      contents: write # the tag and the GitHub release; the default token is read-only
+      copilot-requests: write # Copilot words the description, billed to the owner's seat
     steps:
+      # Whole history for the diff against what is live. No token is left in the folder: this job's can write.
       - uses: actions/checkout@v7
         with:
-          fetch-depth: 0 # the diff below reaches back to the commit that is live
+          fetch-depth: 0
+          persist-credentials: false
       - uses: superfly/flyctl-actions/setup-flyctl@1.6
       # fly.toml is gitignored (config lives in `fly secrets`); the committed
       # fly.toml.example carries the non-secret app config CI deploys with.
@@ -115,21 +120,7 @@ jobs:
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
 
-  # Runs only after a deploy that went out, so a tag always marks a build that reached production.
-  # A job of its own: Copilot's package is fetched fresh, and this one holds no key to Fly or the backups.
-  release:
-    name: Name the release
-    needs: deploy
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: write # the default token is read-only
-      copilot-requests: write # Copilot words the description, billed to the owner's seat
-    steps:
-      # For the scripts below. No token is left in the folder: this job's can write to the repository.
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
+      # Only after a release that went out, so a tag always marks a build that reached production.
       # couch-gag gives the same episode for the same commit, so a re-run uses no new one.
       - name: Ask couch-gag for this release's episode
         id: episode
@@ -138,7 +129,7 @@ jobs:
           COUCH_GAG_KEY: ${{ secrets.COUCH_GAG_KEY }}
         run: bash .github/scripts/release-name.sh
 
-      # Copilot words the description from the commits since the last release, on the owner's seat.
+      # Copilot's package is fetched fresh, so its script runs it as a user who cannot reach this job's keys.
       - name: Ask Copilot for the description
         # A release Copilot could not describe still gets GitHub's own list, so this step may fail.
         continue-on-error: true

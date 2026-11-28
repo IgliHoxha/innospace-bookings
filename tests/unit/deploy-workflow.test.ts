@@ -21,11 +21,11 @@ const touches = /^TOUCHES="(.+)"$/m.exec(decide)?.[1].split(" ") ?? [];
 const under = (specs: string[], file: string) =>
   specs.some((spec) => file === spec || file.startsWith(`${spec}/`));
 const covered = (file: string) => under(touches, file);
-// One job's text, from its key to the next job's.
-const section = (name: string, next: string) =>
+// One job's text, from its key to the next job's, or to the end for the last one.
+const section = (name: string, next?: string) =>
   workflow.slice(
     workflow.indexOf(`\n  ${name}:\n`),
-    workflow.indexOf(`\n  ${next}:\n`),
+    next ? workflow.indexOf(`\n  ${next}:\n`) : undefined,
   );
 const sources = (dir: string): string[] =>
   readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
@@ -44,8 +44,8 @@ describe("the restore point before a release", () => {
     ]);
     expect(decide).toContain('flyctl image show -a "$APP" --json');
     expect(decide).toContain('git diff --quiet "$live" HEAD -- $TOUCHES; then');
-    expect(section("deploy", "release")).toContain("fetch-depth: 0");
-    expect(section("deploy", "release")).toMatch(
+    expect(section("deploy")).toContain("fetch-depth: 0");
+    expect(section("deploy")).toMatch(
       /id: touches\n[^]*?run: bash \.github\/scripts\/touches-volume\.sh\n/,
     );
   });
@@ -119,7 +119,7 @@ describe("the restore point before a release", () => {
 
 describe("what a push runs", () => {
   const check = section("check", "deploy");
-  const deploy = section("deploy", "release");
+  const deploy = section("deploy");
   const since = step("changed-since-green");
   const list = (name: string) =>
     new RegExp(`^${name}="(.+)"$`, "m").exec(since)?.[1].split(" ") ?? [];
@@ -142,12 +142,16 @@ describe("what a push runs", () => {
       .filter((line) => line && !line.startsWith("#"));
 
   // A job bills a whole minute however short, so nothing starts only to decide or to hand on.
-  it("is three jobs at most: the checks, the build with its release, and the name", () => {
+  it("is two jobs at most: the checks, and the build with its release and its name", () => {
     const jobs = [...workflow.matchAll(/^ {2}([\w-]+):\n {4}name: /gm)];
-    expect(jobs.map((m) => m[1])).toEqual(["check", "deploy", "release"]);
+    expect(jobs.map((m) => m[1])).toEqual(["check", "deploy"]);
     expect(deploy).toContain("flyctl deploy --build-only --push --remote-only");
     expect(deploy.indexOf("--build-only")).toBeLessThan(
       deploy.indexOf("- name: Can this release change"),
+    );
+    // A tag marks a build that reached production, so the name comes after the release.
+    expect(deploy.indexOf("release-name.sh")).toBeGreaterThan(
+      deploy.indexOf(RELEASE),
     );
   });
 
@@ -318,7 +322,7 @@ describe("what a push runs", () => {
   // A job waits for a skipped one only when told to, and nothing here tells it.
   it("releases nothing when the checks were skipped or failed", () => {
     expect(deploy).toContain("needs: check");
-    expect(workflow).toContain("needs: deploy");
+    expect(workflow.match(/needs:/g)).toHaveLength(1);
     expect(workflow).not.toMatch(/always\(\)|cancelled\(\)|failure\(\)/);
   });
 
@@ -411,22 +415,32 @@ describe("the database backup", () => {
 });
 
 describe("the release's description", () => {
-  const job = workflow.slice(workflow.indexOf("  release:\n"));
+  const job = section("deploy");
   const ask = job.slice(
     job.indexOf("- name: Ask Copilot for the description"),
     job.indexOf("- name: Create the tag and the GitHub release"),
   );
   const notes = step("release-notes");
+  const draft = step("copilot-draft");
 
-  it("is worded by Copilot, which only the release job may ask", () => {
-    // Its package is fetched fresh at every release, so its job holds no key to Fly or the backups.
-    expect(job).not.toMatch(/FLY_API_TOKEN|R2_|CLOUDFLARE/);
+  it("is worded by Copilot, which only the deploy job may ask", () => {
     expect(job).toContain("copilot-requests: write");
     expect(workflow.match(/copilot-requests: write/g)).toHaveLength(1);
+    expect(workflow.match(/contents: write/g)).toHaveLength(1);
     expect(ask).toContain("GH_TOKEN: ${{ github.token }}");
     expect(ask).toMatch(/COPILOT_CLI: "\d+\.\d+\.\d+"/);
     expect(ask).toContain("run: bash .github/scripts/release-notes.sh");
-    expect(notes).toContain('"@github/copilot@$COPILOT_CLI"');
+    expect(draft).toContain('"@github/copilot@$COPILOT_CLI"');
+  });
+
+  // Its package is fetched fresh at every release, into the job that holds the keys to Fly and the backups.
+  it("runs Copilot as a user who cannot reach the job's keys, handed three variables", () => {
+    expect(ask).not.toMatch(/secrets\./);
+    expect(notes).toContain(
+      'SANDBOX_ENV="GH_TOKEN RULES COPILOT_CLI" bash "$here/sandbox.sh" copilot-draft.sh',
+    );
+    expect(notes).not.toMatch(/^\s*(npm|copilot) /m);
+    expect(draft).toContain('npm_config_prefix="$HOME/.npm-global"');
   });
 
   // The words must come from what was released, not from what the model can go and find.
@@ -435,18 +449,17 @@ describe("the release's description", () => {
     expect(notes).toContain(
       '"repos/$GITHUB_REPOSITORY/compare/$previous...$GITHUB_SHA"',
     );
-    expect(notes).toContain("--available-tools=");
+    expect(draft).toContain("--available-tools=");
     expect(ask).toContain("never invent a change");
   });
 
   // The checkout puts the scripts in the workspace, where the job's token could be left too.
   it("gives Copilot an empty folder, and leaves no token in the checkout", () => {
-    expect(notes.indexOf('cd "$(mktemp -d)"')).toBeGreaterThan(-1);
-    expect(notes.indexOf('cd "$(mktemp -d)"')).toBeLessThan(
-      notes.indexOf("copilot -p"),
-    );
+    const empty = 'cd "$(mktemp -d "${TMPDIR:-/tmp}/copilot.XXXXXX")"';
+    expect(draft.indexOf(empty)).toBeGreaterThan(-1);
+    expect(draft.indexOf(empty)).toBeLessThan(draft.indexOf("copilot -p"));
     expect(job).toMatch(
-      /- uses: actions\/checkout@v\d+\n\s+with:\n\s+persist-credentials: false\n/,
+      /- uses: actions\/checkout@v\d+\n\s+with:\n\s+fetch-depth: 0\n\s+persist-credentials: false\n/,
     );
   });
 
@@ -489,9 +502,20 @@ describe("the scripts the workflows run", () => {
       expect(text, file).not.toMatch(/run: [|>]/);
   });
 
+  // A workflow names a script as a step, hands one to the sandbox, or runs one that runs another.
   it("all exist, and none is left unrun", () => {
-    const named = workflows.flatMap(({ text }) => ran(text));
-    expect([...new Set(named)].sort()).toEqual([...scripts].sort());
+    const texts = [
+      ...workflows.map(({ text }) => text),
+      ...scripts.map((file) =>
+        readFileSync(file, "utf8").replaceAll(posix.basename(file), ""),
+      ),
+    ];
+    const named = texts.flatMap((text) =>
+      [...text.matchAll(/[\w-]+\.sh\b/g)].map((m) => `.github/scripts/${m[0]}`),
+    );
+    for (const file of scripts) expect(named, file).toContain(file);
+    for (const { text } of workflows)
+      for (const path of ran(text)) expect(scripts).toContain(path);
   });
 
   // bash <file> gets none of the -e the runner's shell gave a typed block.
@@ -513,5 +537,47 @@ describe("the scripts the workflows run", () => {
         expect(checkout, file).toBeLessThan(job.indexOf("run: bash .github/"));
       }
     }
+  });
+});
+
+// The deploy job holds Fly's token and the backup keys, and a runner's own user can sudo to anything.
+describe("the sandbox the fetched package runs in", () => {
+  const sandbox = step("sandbox");
+
+  it("is a user of its own, started from an empty environment in a copy of the checkout", () => {
+    expect(sandbox).toContain("sudo useradd --system");
+    expect(sandbox).toMatch(
+      /sudo -u sandbox env -i "PATH=\$PATH" "HOME=\$ROOT\/home"/,
+    );
+    expect(sandbox).toContain('sudo cp -al "$GITHUB_WORKSPACE" "$ROOT/work"');
+    expect(sandbox).toContain('chmod o-rwx "$HOME"');
+  });
+
+  it("hands a variable over in a file only that user can read, never on a command line", () => {
+    expect(sandbox).toContain(
+      'sudo install -m 600 -o sandbox -g sandbox /dev/stdin "$ROOT/home/.env"',
+    );
+    expect(sandbox).toContain(`printf 'export %s=%q\\n' "$name" "\${!name-}"`);
+    expect(sandbox).toContain('rm -f "$HOME/.env"');
+    expect(sandbox).not.toMatch(/--preserve-env|sudo -E/);
+  });
+
+  it("leaves nothing running for the steps after it, and runs nowhere but on a runner", () => {
+    const run = sandbox.indexOf("sudo -u sandbox env -i");
+    expect(sandbox.indexOf("sudo pkill -KILL -u sandbox", run)).toBeGreaterThan(
+      run,
+    );
+    expect(sandbox).toContain('[ "${GITHUB_ACTIONS:-}" = true ] ||');
+  });
+
+  // The checks run every dependency's code and stay as they were: no secret, so no sandbox to need.
+  it("is asked for by the description alone, since the checks still hold no secret", () => {
+    expect(section("check", "deploy")).not.toContain("sandbox");
+    expect(workflow).not.toContain("sandbox.sh");
+    expect(
+      sources(".github/scripts").filter((file) =>
+        readFileSync(file, "utf8").includes('sandbox.sh" '),
+      ),
+    ).toEqual([".github/scripts/release-notes.sh"]);
   });
 });

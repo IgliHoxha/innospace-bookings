@@ -1,10 +1,12 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import {
   chmodSync,
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -43,12 +45,28 @@ esac`,
 esac`,
   npm: "exit 0",
   copilot: `{ pwd; ls -A; } > "$STUB_DIR/copilot.cwd"
+env | cut -d= -f1 | sort > "$STUB_DIR/copilot.env"
 printf '%s' "$STUB_DRAFT"`,
+  // Stands in for root: runs what it is asked as this user, the stand-ins' own settings let through "env -i".
+  sudo: `case "$1" in
+  -u)
+    shift 2
+    if [ "$1" = env ] && [ "$2" = -i ]; then
+      shift 2
+      exec env -i "STUB_LOG=$STUB_LOG" "STUB_DIR=$STUB_DIR" "STUB_DRAFT=$STUB_DRAFT" "$@"
+    fi
+    exec "$@" ;;
+  pkill | useradd) exit 0 ;;
+  install) for last; do :; done; cat > "$last" ;;
+  *) exec "$@" ;;
+esac`,
+  chown: "exit 0",
 };
 
 interface Run {
   status: number | null;
   out: string;
+  stdout: string;
   calls: string[][];
   outputs: Record<string, string>;
   summary: string;
@@ -61,31 +79,51 @@ type Env = Record<string, string>;
 const text = (file: string): string =>
   existsSync(file) ? readFileSync(file, "utf8") : "";
 
+interface Extra {
+  args?: string[];
+  input?: string;
+}
+
 /** Runs one script as a step would, in `cwd`, with nothing of this process's own env but PATH. */
-function run(name: string, env: Env = {}, cwd: string = dir): Run {
+function run(
+  name: string,
+  env: Env = {},
+  cwd: string = dir,
+  { args = [], input }: Extra = {},
+): Run {
   const io = path.join(root, `io-${++made}`);
   mkdirSync(io);
-  const done = spawnSync("bash", [path.resolve(`.github/scripts/${name}.sh`)], {
-    cwd,
-    encoding: "utf8",
-    env: {
-      NODE_ENV: "test",
-      PATH: `${bin}${path.delimiter}${process.env.PATH}`,
-      TMPDIR: dir,
-      RUNNER_TEMP: dir,
-      GITHUB_OUTPUT: path.join(io, "output"),
-      GITHUB_STEP_SUMMARY: path.join(io, "summary"),
-      GITHUB_REPOSITORY: "owner/bookings",
-      GITHUB_REF_NAME: "main",
-      GITHUB_SHA: SHA,
-      STUB_LOG: path.join(io, "calls"),
-      STUB_DIR: io,
-      ...env,
+  const done = spawnSync(
+    "bash",
+    [path.resolve(`.github/scripts/${name}.sh`), ...args],
+    {
+      cwd,
+      input,
+      encoding: "utf8",
+      env: {
+        NODE_ENV: "test",
+        PATH: `${bin}${path.delimiter}${process.env.PATH}`,
+        HOME: dir,
+        TMPDIR: dir,
+        RUNNER_TEMP: dir,
+        GITHUB_ACTIONS: "true",
+        GITHUB_WORKSPACE: path.join(dir, "workspace"),
+        SANDBOX_ROOT: path.join(dir, "sandbox"),
+        GITHUB_OUTPUT: path.join(io, "output"),
+        GITHUB_STEP_SUMMARY: path.join(io, "summary"),
+        GITHUB_REPOSITORY: "owner/bookings",
+        GITHUB_REF_NAME: "main",
+        GITHUB_SHA: SHA,
+        STUB_LOG: path.join(io, "calls"),
+        STUB_DIR: io,
+        ...env,
+      },
     },
-  });
+  );
   return {
     status: done.status,
     out: done.stdout + done.stderr,
+    stdout: done.stdout,
     calls: text(path.join(io, "calls"))
       .split("\x1e")
       .filter(Boolean)
@@ -186,6 +224,10 @@ beforeAll(() => {
 beforeEach(() => {
   dir = path.join(root, `run-${++made}`);
   mkdirSync(dir);
+  // The checkout a step would run in: the sandbox copies it and runs its scripts from the copy.
+  cpSync(".github/scripts", path.join(dir, "workspace/.github/scripts"), {
+    recursive: true,
+  });
 });
 
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -430,6 +472,124 @@ describe("whether a release can touch the volume", () => {
   });
 });
 
+describe("the sandbox", () => {
+  const script = (name: string, body: string): void =>
+    writeFileSync(
+      path.join(dir, "workspace/.github/scripts", `${name}.sh`),
+      body,
+    );
+  const PROBE = `env | cut -d= -f1 | grep -v ^STUB_ | sort | tr '\\n' ' '
+echo
+pwd
+printf 'given<%s>\\n' "$GIVEN"
+cat
+exit "\${CODE:-0}"`;
+
+  it("runs the script in a copy of the checkout, from an empty environment plus what was named", () => {
+    script("probe", PROBE);
+    const done = run(
+      "sandbox",
+      { SANDBOX_ENV: "GIVEN", GIVEN: "kept", WITHHELD: "left" },
+      dir,
+      { args: ["probe.sh"] },
+    );
+    expect(done.status).toBe(0);
+    const [names, cwd] = done.stdout.split("\n");
+    expect(names.trim().split(" ")).toEqual(
+      expect.arrayContaining([
+        "CI",
+        "GITHUB_ACTIONS",
+        "GITHUB_WORKSPACE",
+        "GIVEN",
+        "HOME",
+        "PATH",
+        "RUNNER_TEMP",
+        "TMPDIR",
+      ]),
+    );
+    for (const name of [
+      "WITHHELD",
+      "GITHUB_OUTPUT",
+      "GITHUB_SHA",
+      "SANDBOX_ENV",
+    ])
+      expect(names.trim().split(" ")).not.toContain(name);
+    expect(realpathSync(cwd)).toBe(
+      realpathSync(path.join(dir, "sandbox/work")),
+    );
+  });
+
+  it("hands a value over whole, in a file and on no command line", () => {
+    script("probe", PROBE);
+    const GIVEN = `it's "quoted" $HOME \`tick\` and\na second line`;
+    const done = run("sandbox", { SANDBOX_ENV: "GIVEN", GIVEN }, dir, {
+      args: ["probe.sh"],
+    });
+    expect(done.stdout).toContain(`given<${GIVEN}>\n`);
+    expect(done.calls.flat().join(" ")).not.toContain("quoted");
+    expect(called(done, "sudo")).toContainEqual([
+      "install",
+      "-m",
+      "600",
+      "-o",
+      "sandbox",
+      "-g",
+      "sandbox",
+      "/dev/stdin",
+      path.join(dir, "sandbox/home/.env"),
+    ]);
+    expect(existsSync(path.join(dir, "sandbox/home/.env"))).toBe(false);
+  });
+
+  it("passes the script's input, output and exit code through, adding no word of its own", () => {
+    script("probe", PROBE);
+    const done = run("sandbox", { SANDBOX_ENV: "CODE", CODE: "7" }, dir, {
+      args: ["probe.sh"],
+      input: "what came in\n",
+    });
+    expect(done.status).toBe(7);
+    expect(done.stdout.split("\n").slice(2).join("\n")).toBe(
+      "given<>\nwhat came in\n",
+    );
+  });
+
+  it("keeps what the script writes out of the checkout", () => {
+    script("scribble", "touch added");
+    const done = run("sandbox", {}, dir, { args: ["scribble.sh"] });
+    expect(done.status).toBe(0);
+    expect(existsSync(path.join(dir, "sandbox/work/added"))).toBe(true);
+    expect(existsSync(path.join(dir, "workspace/added"))).toBe(false);
+  });
+
+  it("ends whatever the user left running, before and after", () => {
+    script("probe", PROBE);
+    const sudo = called(
+      run("sandbox", {}, dir, { args: ["probe.sh"] }),
+      "sudo",
+    );
+    const kill = ["pkill", "-KILL", "-u", "sandbox"];
+    expect(sudo[0]).toEqual(kill);
+    expect(sudo.at(-1)).toEqual(kill);
+    expect(sudo.at(-2)?.slice(0, 4)).toEqual(["-u", "sandbox", "env", "-i"]);
+  });
+
+  it("takes the name of a script here, names of variables, and a runner, or does nothing", () => {
+    script("probe", PROBE);
+    const refused: [string[], Env][] = [
+      [[], {}],
+      [["../probe.sh"], {}],
+      [["probe"], {}],
+      [["probe.sh"], { SANDBOX_ENV: "GIVEN; rm -rf /" }],
+      [["probe.sh"], { GITHUB_ACTIONS: "" }],
+    ];
+    for (const [args, env] of refused) {
+      const done = run("sandbox", env, dir, { args });
+      expect(done.status, JSON.stringify([args, env])).not.toBe(0);
+      expect(called(done, "sudo")).toEqual([]);
+    }
+  });
+});
+
 describe("the release's name", () => {
   const env = { COUCH_GAG_URL: "https://gag.example", COUCH_GAG_KEY: "key" };
   const reply = (slug: string) =>
@@ -511,6 +671,26 @@ describe("the release's description", () => {
     ]);
   });
 
+  // Its package is fetched fresh on each release, into the job that holds the keys to Fly and the backups.
+  it("is asked of Copilot as the sandbox's user, handed the token and the rules and none of the job's keys", () => {
+    const done = run("release-notes", {
+      ...env,
+      GH_TOKEN: "gh-secret-value",
+      FLY_API_TOKEN: "fly-secret-value",
+      R2_SECRET_ACCESS_KEY: "r2-secret-value",
+    });
+    expect(done.status).toBe(0);
+    const names = text(path.join(done.io, "copilot.env")).split("\n");
+    expect(names).toEqual(
+      expect.arrayContaining(["GH_TOKEN", "RULES", "COPILOT_CLI", "HOME"]),
+    );
+    for (const name of ["FLY_API_TOKEN", "R2_SECRET_ACCESS_KEY", "TAG"])
+      expect(names).not.toContain(name);
+    expect(called(done, "sudo").map(([verb]) => verb)).toContain("-u");
+    // Every user can list a command line, so the token is on none.
+    expect(done.calls.flat().join(" ")).not.toContain("gh-secret-value");
+  });
+
   it("hands Copilot the rules and the changes, no tools and an empty folder", () => {
     const done = run("release-notes", env);
     expect(called(done, "copilot")).toEqual([
@@ -520,7 +700,14 @@ describe("the release's description", () => {
       .split("\n")
       .filter(Boolean);
     expect(files).toEqual([]);
-    expect(cwd).not.toBe(dir);
+    expect(cwd).toContain(path.join("sandbox", "tmp"));
+  });
+
+  it("cuts a large release down to what one prompt holds", () => {
+    const STUB_CHANGES = `Commits:\n- ${"x".repeat(30_000)}`;
+    const done = run("release-notes", { ...env, STUB_CHANGES });
+    const [[, prompt]] = called(done, "copilot");
+    expect(prompt).toBe(`${env.RULES}\n\n${STUB_CHANGES.slice(0, 20_000)}`);
   });
 
   it("is worded from the last commits when no release came before", () => {

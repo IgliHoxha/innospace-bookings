@@ -288,16 +288,20 @@ auto-deploys via GitHub Actions ([.github/workflows/fly-deploy.yml](.github/work
   a change to the tests or the CI runs the checks that read it and releases nothing,
   since the image would be the same. Anything else builds and deploys. A manual run
   from the Actions tab always does everything.
-- **Three jobs at most**, since GitHub bills each job a whole minute: the **checks**
-  (format, lint, both type checks, tests), then **build and deploy**, then the name.
+- **Two jobs at most**, since GitHub bills each job a whole minute: the **checks**
+  (format, lint, both type checks, tests), then one that **builds, deploys and names
+  the release**.
 - **The release** runs only when the checks have passed, so a push with a failing
   test never reaches production. The image is built on the deploy job's own runner.
 - Runs are queued one at a time, so an older commit cannot deploy over a newer one.
-- **Each deploy is named.** A last job asks the couch-gag service for this repo's
-  next Simpsons episode, then creates a tag such as
-  `r1-simpsons-roasting-on-an-open-fire` and a GitHub release with that title. It needs
-  the repository variable `COUCH_GAG_URL` and the secret `COUCH_GAG_KEY`. It runs after
+- **Each deploy is named.** The deploy job's last steps ask the couch-gag service for
+  this repo's next Simpsons episode, then create a tag such as
+  `r1-simpsons-roasting-on-an-open-fire` and a GitHub release with that title. They need
+  the repository variable `COUCH_GAG_URL` and the secret `COUCH_GAG_KEY`. They run after
   the deploy, so a couch-gag outage turns the run red but never holds a deploy back.
+  Copilot words the description, and since its package is fetched fresh into the job
+  that holds Fly's token and the backup keys, it runs as a user who cannot `sudo`, from
+  an empty environment (`.github/scripts/sandbox.sh`).
 
 To try a Dockerfile change on Fly's builder without deploying it:
 
