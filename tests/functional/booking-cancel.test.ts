@@ -1,7 +1,7 @@
 // A guest cancelling through the link in their email: no session, the signed token is the authority.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { afterResponse } from "../helpers/after";
-import { makeRequest, params, resetApp } from "../helpers/app";
+import { makeRequest, params, resetApp, sessionToken } from "../helpers/app";
 import { sentMessage, stubTelegram } from "../helpers/telegram";
 
 const send = vi.fn().mockResolvedValue({ data: null, error: null });
@@ -265,5 +265,49 @@ describe("POST /api/bookings/[id]/cancel (public)", () => {
     vi.unstubAllEnvs();
     expect((await cancel(b.id, forged)).status).toBe(403);
     expect(await statusOf(b.id)).toBe("new");
+  });
+});
+
+describe("the cancel button in the confirmation email", () => {
+  it("cancels the booking the owner confirmed, and tells the owner it was confirmed", async () => {
+    const byId = await import("@/app/api/bookings/[id]/route");
+    const b = await seed();
+    const confirmed = await byId.PATCH(
+      makeRequest(`/api/bookings/${b.id}`, {
+        method: "PATCH",
+        body: { status: "confirmed" },
+        token: sessionToken(),
+      }),
+      params({ id: b.id }),
+    );
+    expect(confirmed.status).toBe(200);
+    expect(send).toHaveBeenCalledTimes(1);
+
+    const html = send.mock.calls[0][0].html as string;
+    const link = /href="([^"]*\/cancel\/[^"]*)"/.exec(html)?.[1] ?? "";
+    const url = new URL(link);
+    expect(url.pathname).toBe(`/cancel/${b.id}`);
+
+    const fetchMock = stubTelegram();
+    const res = await cancel(b.id, url.searchParams.get("t"));
+    expect(res.status).toBe(200);
+    expect(await statusOf(b.id)).toBe("cancelled");
+    expect(sentMessage(fetchMock).text).toContain("Was: confirmed");
+    // The guest cancelled it themselves: no second email follows the confirmation.
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it("is not in the email of a booking the owner cancels", async () => {
+    const byId = await import("@/app/api/bookings/[id]/route");
+    const b = await seed();
+    await byId.PATCH(
+      makeRequest(`/api/bookings/${b.id}`, {
+        method: "PATCH",
+        body: { status: "cancelled" },
+        token: sessionToken(),
+      }),
+      params({ id: b.id }),
+    );
+    expect(send.mock.calls[0][0].html).not.toContain("/cancel/");
   });
 });

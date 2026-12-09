@@ -15,6 +15,7 @@ import {
   reviewEmailText,
 } from "./review";
 import {
+  CONFIRMED_CANCEL_HINT,
   RECEIVED_EMAIL_HEADING,
   bookingSummary,
   emailBodyText,
@@ -118,8 +119,13 @@ function summaryHtml(rows: [string, string][]): string {
 }
 
 // Outlined, not filled: cancelling is offered, never the email's loudest thing.
-function cancelButtonHtml(href: string): string {
-  return `<p style="margin:0 0 20px"><a href="${escapeHtml(href)}" style="display:inline-block;padding:10px 22px;border:1px solid ${RED};border-radius:999px;color:${RED};font-size:14px;font-weight:600;text-decoration:none">Cancel booking</a></p>`;
+function cancelButtonHtml(href: string, gapBelow: number = 20): string {
+  return `<p style="margin:0 0 ${gapBelow}px"><a href="${escapeHtml(href)}" style="display:inline-block;padding:10px 22px;border:1px solid ${RED};border-radius:999px;color:${RED};font-size:14px;font-weight:600;text-decoration:none">Cancel booking</a></p>`;
+}
+
+// Closes a confirmation under a rule of its own, apart from the body: the owner may have rewritten that.
+function cancelFooterHtml(href: string): string {
+  return `<div style="margin-top:22px;padding-top:18px;border-top:1px solid #e5e7eb">${textToHtml(CONFIRMED_CANCEL_HINT)}${cancelButtonHtml(href, 0)}</div>`;
 }
 
 // Stops a client scraping past the preheader. Zero-width characters only: Gmail showed real spaces as a gap.
@@ -181,7 +187,7 @@ async function deliver(
   return true;
 }
 
-/** Customer confirm/cancel email; customBody (a dashboard edit) replaces the template. True only when accepted. */
+/** Customer confirm/cancel email; customBody (a dashboard edit) replaces the template. A confirmation ends on the cancel button. True only when accepted. */
 export async function sendCustomerStatusEmail(
   booking: Booking,
   status: EmailStatus,
@@ -205,7 +211,10 @@ export async function sendCustomerStatusEmail(
     html: shell({
       accent: status === "confirmed" ? BRAND : RED,
       heading: emailHeading(status),
-      bodyHtml: textToHtml(body),
+      // Only a confirmation leaves something to cancel.
+      bodyHtml:
+        textToHtml(body) +
+        (status === "confirmed" ? cancelFooterHtml(cancelUrl(booking.id)) : ""),
       contact,
       // Built from the booking, never from `body`: an edited body could open with anything.
       preheader: emailPreheader(booking, status, contact),

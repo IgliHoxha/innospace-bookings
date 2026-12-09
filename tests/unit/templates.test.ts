@@ -353,6 +353,12 @@ describe("the received email's copy", () => {
     expect(outro.trimEnd().endsWith("cancel the request here:")).toBe(true);
   });
 
+  it("words the confirmation's cancel line for a booking, not a request", () => {
+    expect(t.CONFIRMED_CANCEL_HINT).toBe(
+      "If your plans change, you can cancel your booking here:",
+    );
+  });
+
   it("signs off as the organisation, without the access details a confirmed guest gets", () => {
     const { intro, outro, signOff } = t.receivedEmailText(base, FULL);
     expect(signOff).toBe("Best regards,\nInnoSpace Tirana");

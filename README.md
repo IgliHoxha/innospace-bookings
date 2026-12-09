@@ -173,6 +173,10 @@ that is new or confirmed until its last day has passed. The booking moves to
 Cancelled, the guest is sent no email (the "fully booked" cancellation is the
 owner's), and the owner gets a Telegram message, "Cancelled by the guest".
 
+The confirmation email ends on the same button, under a line of its own, whether
+the body is the template or your edit from the dashboard (the editor shows the
+text only). The cancellation email has none.
+
 ### Automatic review request
 
 With `REVIEW_AUTO_EMAIL=on`, a guest gets one email the day after a confirmed

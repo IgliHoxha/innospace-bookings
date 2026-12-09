@@ -54,6 +54,23 @@ describe("changeBookingStatus", () => {
     },
   );
 
+  it("ends a confirmation on a cancel link the stored booking's token opens", async () => {
+    const { isCancelToken } = await import("@/lib/guest-cancel");
+    const b = await seed();
+    await actions.changeBookingStatus(b.id, "confirmed");
+    const html = send.mock.calls[0][0].html as string;
+    const token = new RegExp(`/cancel/${b.id}\\?t=([A-Za-z0-9_-]+)"`).exec(
+      html,
+    );
+    expect(isCancelToken(b.id, token?.[1])).toBe(true);
+  });
+
+  it("puts no cancel link in a cancellation", async () => {
+    const b = await seed();
+    await actions.changeBookingStatus(b.id, "cancelled");
+    expect(send.mock.calls[0][0].html).not.toContain("/cancel/");
+  });
+
   it("sends an edited body in place of the template", async () => {
     const b = await seed();
     await actions.changeBookingStatus(b.id, "confirmed", "See you at nine.");

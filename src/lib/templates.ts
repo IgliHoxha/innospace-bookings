@@ -191,6 +191,10 @@ export function bookingSummary(booking: Booking): [string, string][] {
   return rows;
 }
 
+/** The line above the cancel button the mailer puts under a confirmation, whatever its body was edited to. */
+export const CONFIRMED_CANCEL_HINT =
+  "If your plans change, you can cancel your booking here:";
+
 export const RECEIVED_EMAIL_HEADING = "Booking request received";
 
 export function receivedEmailSubject(booking: Booking): string {

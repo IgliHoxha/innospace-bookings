@@ -724,3 +724,64 @@ describe("sendBookingReceivedEmail", () => {
     log.mockRestore();
   });
 });
+
+describe("the cancel button under a confirmation", () => {
+  const LINK =
+    /<a href="(https:\/\/booking\.innospacetirana\.com\/cancel\/bk_1\?t=[A-Za-z0-9_-]{43})"[^>]*>Cancel booking<\/a>/;
+
+  it("carries this booking's signed cancel link", async () => {
+    const { cancelUrl } = await import("@/lib/guest-cancel");
+    await email.sendCustomerStatusEmail(BOOKING, "confirmed");
+    expect(LINK.exec(htmlOf())?.[1]).toBe(cancelUrl("bk_1"));
+  });
+
+  it("says what the button is for, right above it", async () => {
+    const html = await sentHtml();
+    const hint = html.indexOf(
+      "If your plans change, you can cancel your booking here:",
+    );
+    expect(hint).toBeGreaterThan(-1);
+    expect(hint).toBeLessThan(html.indexOf("Cancel booking"));
+  });
+
+  it("closes the email, under the sign-off and above the footer", async () => {
+    vi.stubEnv("BUSINESS_PHONE", "+355 69 219 2666");
+    const html = await sentHtml();
+    const at = (text: string) => html.indexOf(text);
+    expect(at("Best regards,")).toBeLessThan(at("Cancel booking"));
+    expect(at("Phone:")).toBeLessThan(at("Cancel booking"));
+    expect(at("Cancel booking")).toBeLessThan(at("background:#fafafa"));
+  });
+
+  it("is there once, however the owner rewrote the body", async () => {
+    await email.sendCustomerStatusEmail(
+      BOOKING,
+      "confirmed",
+      "See you at nine.",
+    );
+    const html = htmlOf();
+    expect(html).toContain("See you at nine.");
+    expect(html.match(/>Cancel booking</g)).toHaveLength(1);
+    expect(LINK.test(html)).toBe(true);
+  });
+
+  it("is left off a cancellation, which leaves nothing to cancel", async () => {
+    await email.sendCustomerStatusEmail(BOOKING, "cancelled");
+    expect(htmlOf()).not.toContain("Cancel booking");
+    expect(htmlOf()).not.toContain("/cancel/");
+  });
+
+  it("follows APP_BASE_URL", async () => {
+    vi.stubEnv("APP_BASE_URL", "https://staging.example.com/");
+    expect(await sentHtml()).toContain(
+      '<a href="https://staging.example.com/cancel/bk_1?t=',
+    );
+  });
+
+  it("adds no table and keeps the red off the confirmation's accent", async () => {
+    const html = await sentHtml();
+    expect(html).not.toContain("<table");
+    expect(html).toContain("color:#25bdad;font-size:22px");
+    expect(html).toContain("background:#25bdad");
+  });
+});
