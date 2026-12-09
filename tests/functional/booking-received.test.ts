@@ -1,4 +1,4 @@
-// The email a guest gets for a new request: sent behind the response, never at the booking's cost.
+// The email a guest gets for a new request, sent behind the response.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { afterResponse } from "../helpers/after";
 import { makeRequest, params, resetApp } from "../helpers/app";

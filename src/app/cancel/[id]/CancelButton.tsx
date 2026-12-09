@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 
-/** The one interactive part of the cancel page: posts the cancellation, then lets the server page show the result. */
+/** Posts the cancellation, then lets the server page show the result. */
 export default function CancelButton({
   id,
   token,
@@ -28,7 +28,7 @@ export default function CancelButton({
         },
       );
       if (res.ok) {
-        // Stays busy: the refreshed page replaces this button with the outcome.
+        // Stays busy: the refreshed page replaces this button.
         router.refresh();
         return;
       }

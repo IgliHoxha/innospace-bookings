@@ -182,7 +182,7 @@ export function guestStatusLabel(status: BookingStatus): string {
   return GUEST_STATUS[status];
 }
 
-/** What was asked for and where it stands, as label and value rows. A row with nothing to say is left out. */
+/** Label and value rows for the guest; a row with nothing to say is left out. */
 export function bookingSummary(booking: Booking): [string, string][] {
   const rows: [string, string][] = [["Booking", bookingTypeLabel(booking)]];
   const dates = formatDateRangeLong(booking.from, booking.to);
@@ -191,7 +191,7 @@ export function bookingSummary(booking: Booking): [string, string][] {
   return rows;
 }
 
-/** The line above the cancel button the mailer puts under a confirmation, whatever its body was edited to. */
+/** Sits above the cancel button under a confirmation. */
 export const CONFIRMED_CANCEL_HINT =
   "If your plans change, you can cancel your booking here:";
 
@@ -202,7 +202,7 @@ export function receivedEmailSubject(booking: Booking): string {
   return `Your ${bookingTypeLabel(booking)} request${dates ? ` for ${dates}` : ""} is awaiting confirmation`;
 }
 
-/** Long enough to fill a notification snippet by itself, like the status emails. */
+/** Long enough to fill a notification snippet alone. */
 export function receivedEmailPreheader(
   booking: Booking,
   contact: ContactInfo,
@@ -210,7 +210,7 @@ export function receivedEmailPreheader(
   return `Received: ${bookingTypeLabel(booking)} for ${datesText(booking)} at ${contact.org}. It is not confirmed yet, and we will email you again as soon as it is.`;
 }
 
-/** The received email's copy in the order it is laid out: the summary sits under `intro`, the cancel button under `outro`. */
+/** In layout order: the summary follows `intro`, the cancel button `outro`. */
 export function receivedEmailText(
   booking: Booking,
   contact: ContactInfo,

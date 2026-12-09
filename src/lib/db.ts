@@ -432,7 +432,7 @@ export async function updateBookingStatus(
   return res.changes === 0 ? null : findBooking(id);
 }
 
-/** A guest's own cancellation: only a booking still new or confirmed changes. Null when nothing did. */
+/** A guest's cancel: only a new or confirmed booking changes. Null when nothing did. */
 export async function cancelOpenBooking(id: string): Promise<Booking | null> {
   const res = prep(
     "UPDATE bookings SET status = 'cancelled' WHERE id = ? AND status IN ('new', 'confirmed')",

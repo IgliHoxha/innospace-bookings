@@ -13,7 +13,6 @@ export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = { title: "Cancel booking" };
 
-// What the guest reads for each state the link can find its booking in.
 const COPY: Record<GuestCancelState, { title: string; text: string }> = {
   open: {
     title: "Cancel this booking?",
@@ -33,7 +32,7 @@ const COPY: Record<GuestCancelState, { title: string; text: string }> = {
   },
 };
 
-/** Public: the page the email's "Cancel booking" button opens. It only asks; the button on it does the cancelling. */
+/** Public: opened by the email's cancel button. It only asks; its button cancels. */
 export default async function CancelPage({
   params,
   searchParams,
@@ -44,7 +43,7 @@ export default async function CancelPage({
   const { id } = await params;
   const { t: token } = await searchParams;
 
-  // A wrong token learns nothing, not even whether the booking exists.
+  // A wrong token learns nothing, not even that the booking exists.
   const booking = isCancelToken(id, token) ? await getBooking(id) : null;
   const state = guestCancelState(booking);
   const { title, text } = COPY[state];

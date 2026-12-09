@@ -76,7 +76,7 @@ export async function POST(req: NextRequest) {
 
     const booking = await createBooking(input);
 
-    // Sent once the response has gone, so the guest never waits on Telegram or the mailer.
+    // After the response, so the guest never waits on Telegram or the mailer.
     after(() =>
       Promise.all([notifyNewBooking(booking), acknowledgeBooking(booking)]),
     );

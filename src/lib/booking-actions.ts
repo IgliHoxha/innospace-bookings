@@ -1,4 +1,4 @@
-// What the dashboard's Confirm, Cancel and Delete do, in one place so a Telegram reply does exactly the same, and what a guest's own request sets off.
+// What the dashboard's Confirm, Cancel and Delete do, in one place so a Telegram reply does exactly the same.
 import { cancelOpenBooking, getBooking, updateBookingStatus } from "./db";
 import { sendBookingReceivedEmail, sendCustomerStatusEmail } from "./email";
 import { guestCancelState, type GuestCancelState } from "./guest-cancel";
@@ -31,7 +31,7 @@ export async function changeBookingStatus(
   return { booking, emailed };
 }
 
-/** Emails the guest that their request arrived and awaits confirmation. Never throws, so it is safe behind a response. */
+/** Emails the guest that their request arrived. Never throws: it runs behind a response. */
 export async function acknowledgeBooking(booking: Booking): Promise<boolean> {
   try {
     return await sendBookingReceivedEmail(booking);
@@ -42,13 +42,13 @@ export async function acknowledgeBooking(booking: Booking): Promise<boolean> {
 }
 
 export interface GuestCancel {
-  /** Where the booking stands once the call is over. */
+  /** Where the booking stands afterwards. */
   state: GuestCancelState;
-  /** Only when this call did the cancelling: the booking, and the status it had until then. */
+  /** Set only when this call cancelled it. */
   changed?: { booking: Booking; was: BookingStatus };
 }
 
-/** A guest cancelling through their email's link. Only an open booking changes, and no email is sent: they asked for it. */
+/** A guest's cancel by email link. Only an open booking changes; no email is sent. */
 export async function cancelByGuest(
   id: string,
   now: Date = new Date(),
@@ -58,7 +58,7 @@ export async function cancelByGuest(
   if (!before || state !== "open") return { state };
 
   const booking = await cancelOpenBooking(id);
-  // The owner got there between the read and the write: report where it stands now.
+  // The owner got there first: report where it stands now.
   if (!booking) return { state: guestCancelState(await getBooking(id), now) };
   return { state: "cancelled", changed: { booking, was: before.status } };
 }

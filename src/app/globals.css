@@ -846,7 +846,7 @@ tr:last-child td {
   line-height: 1;
 }
 
-/* The guest's cancel page: the login card, a little wider, with the booking's rows in it. */
+/* The guest's cancel page: the login card, a little wider. */
 .cancel-card {
   max-width: 420px;
 }
@@ -884,7 +884,7 @@ tr:last-child td {
   font-weight: 600;
   text-align: right;
 }
-/* The guest's wording is a sentence, not a one-word status. */
+/* A sentence, not a one-word status. */
 .cancel-summary .badge {
   text-transform: none;
 }

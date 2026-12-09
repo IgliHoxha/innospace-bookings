@@ -587,7 +587,7 @@ describe("sendReviewRequestEmail", () => {
 });
 
 describe("sendBookingReceivedEmail", () => {
-  // The link the button carries: this app's cancel page, signed for this booking.
+  // The button's link: this app's cancel page, signed for this booking.
   const CANCEL_LINK =
     /<a href="(https:\/\/booking\.innospacetirana\.com\/cancel\/bk_1\?t=[A-Za-z0-9_-]{43})"/;
 
@@ -646,7 +646,7 @@ describe("sendBookingReceivedEmail", () => {
     );
   });
 
-  // A <table> made Gmail split the card, so the summary and the button are divs and a link.
+  // A <table> made Gmail split the card.
   it("builds the summary and the button without a table", async () => {
     await email.sendBookingReceivedEmail(BOOKING);
     expect(htmlOf()).not.toContain("<table");
@@ -705,7 +705,7 @@ describe("sendBookingReceivedEmail", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     expect(await email.sendBookingReceivedEmail(BOOKING)).toBe(false);
     expect(send).not.toHaveBeenCalled();
-    // It runs on every booking, so a machine with email off must not log each one.
+    // It runs on every booking, so email being off must not log each one.
     expect(warn).not.toHaveBeenCalled();
     warn.mockRestore();
   });

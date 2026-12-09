@@ -8,7 +8,7 @@ import { notifyGuestCancelled } from "@/lib/telegram";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-/** Public: a guest cancels their own booking. No session: the token from their email is the authority. */
+/** Public: a guest cancels their own booking; the email's token is the authority. */
 export async function POST(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> },
@@ -28,7 +28,7 @@ export async function POST(
     return jsonError("This booking's dates have already passed.", 409);
   }
 
-  // Told once the guest has their answer; a repeated click changed nothing and tells nobody.
+  // A repeated click changed nothing, so it tells nobody.
   if (changed) {
     after(() => notifyGuestCancelled(changed.booking, changed.was));
   }

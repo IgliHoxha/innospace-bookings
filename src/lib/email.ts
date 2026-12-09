@@ -32,7 +32,7 @@ const BRAND = "#25bdad";
 // Neutral ink, not brand plum: dark-mode inversion keeps hue, so a plum-tinted grey comes back pink.
 const INK = "#000000";
 const RED = "#b91c1c";
-// Label grey and the pending badge's amber pair.
+// Label grey and the pending badge's amber.
 const GREY = "#6b7280";
 const AMBER_BG = "#fef3c7";
 const AMBER_INK = "#92400e";
@@ -106,7 +106,7 @@ function textToHtml(text: string): string {
     .join("");
 }
 
-// The booking's rows in a tinted box, the status as a pill. Divs only: a table made Gmail split the card.
+// Divs only: a table made Gmail split the card.
 function summaryHtml(rows: [string, string][]): string {
   const row = ([label, value]: [string, string]) => {
     const shown =
@@ -118,12 +118,12 @@ function summaryHtml(rows: [string, string][]): string {
   return `<div style="margin:0 0 14px;padding:14px 16px;background:#f9fafb;border:1px solid #e5e7eb;border-radius:10px;color:${INK};font-size:14px;line-height:1.8">${rows.map(row).join("")}</div>`;
 }
 
-// Outlined, not filled: cancelling is offered, never the email's loudest thing.
+// Outlined, not filled: cancelling is never the email's loudest thing.
 function cancelButtonHtml(href: string, gapBelow: number = 20): string {
   return `<p style="margin:0 0 ${gapBelow}px"><a href="${escapeHtml(href)}" style="display:inline-block;padding:10px 22px;border:1px solid ${RED};border-radius:999px;color:${RED};font-size:14px;font-weight:600;text-decoration:none">Cancel booking</a></p>`;
 }
 
-// Closes a confirmation under a rule of its own, apart from the body: the owner may have rewritten that.
+// Apart from the body, which the owner may have rewritten.
 function cancelFooterHtml(href: string): string {
   return `<div style="margin-top:22px;padding-top:18px;border-top:1px solid #e5e7eb">${textToHtml(CONFIRMED_CANCEL_HINT)}${cancelButtonHtml(href, 0)}</div>`;
 }
@@ -187,7 +187,7 @@ async function deliver(
   return true;
 }
 
-/** Customer confirm/cancel email; customBody (a dashboard edit) replaces the template. A confirmation ends on the cancel button. True only when accepted. */
+/** Customer confirm/cancel email; customBody (a dashboard edit) replaces the template. True only when accepted. */
 export async function sendCustomerStatusEmail(
   booking: Booking,
   status: EmailStatus,
@@ -222,12 +222,12 @@ export async function sendCustomerStatusEmail(
   });
 }
 
-/** Tells the guest their request arrived and is not confirmed yet, with its status and a cancel button. True only when accepted. */
+/** Tells the guest their request is not confirmed yet. True only when accepted. */
 export async function sendBookingReceivedEmail(
   booking: Booking,
 ): Promise<boolean> {
   const to = booking.email?.trim();
-  // Asked before client(), whose warning would print on every booking while email is off.
+  // Checked first: client() would warn on every booking while email is off.
   if (!to || !optionalEnv("RESEND_API_KEY")) return false;
   const resend = client();
   if (!resend) return false;

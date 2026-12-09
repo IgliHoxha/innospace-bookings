@@ -1,4 +1,4 @@
-// A guest cancelling through the link in their email: no session, the signed token is the authority.
+// A guest cancelling through their email's link: no session, the token is the authority.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { afterResponse } from "../helpers/after";
 import { makeRequest, params, resetApp, sessionToken } from "../helpers/app";
@@ -293,7 +293,7 @@ describe("the cancel button in the confirmation email", () => {
     expect(res.status).toBe(200);
     expect(await statusOf(b.id)).toBe("cancelled");
     expect(sentMessage(fetchMock).text).toContain("Was: confirmed");
-    // The guest cancelled it themselves: no second email follows the confirmation.
+    // Their own cancel sends no second email.
     expect(send).toHaveBeenCalledTimes(1);
   });
 

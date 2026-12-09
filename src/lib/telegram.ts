@@ -29,7 +29,7 @@ function clip(value: string | undefined, max: number): string {
     : chars.join("");
 }
 
-// One line per detail given, under `title`, closing on the booking's dashboard link.
+// One line per detail given, closing on the dashboard link.
 function bookingText(
   title: string,
   booking: Booking,
@@ -69,7 +69,7 @@ export function newBookingText(booking: Booking): string {
   );
 }
 
-/** What the owner is told when a guest cancels through their email. `was` is the status it had until then. */
+/** The owner's notice of a guest's cancel. `was` is the status until then. */
 export function guestCancelledText(booking: Booking, was: string): string {
   return bookingText("Cancelled by the guest", booking, [
     ...whoAndWhen(booking),
