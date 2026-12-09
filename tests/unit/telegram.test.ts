@@ -2,7 +2,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   REPLY_HINT,
   bookingIdIn,
+  guestCancelledText,
   newBookingText,
+  notifyGuestCancelled,
   notifyNewBooking,
   repliesEnabled,
   sendTelegramMessage,
@@ -372,5 +374,85 @@ describe("sendTelegramMessage", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     stubTelegram({ ok: false, description: "Forbidden" });
     expect(await sendTelegramMessage("hello")).toBe(false);
+  });
+});
+
+describe("guestCancelledText", () => {
+  it("says who cancelled what, and what it was until then", () => {
+    expect(guestCancelledText(BOOKING, "confirmed")).toBe(
+      [
+        "Cancelled by the guest",
+        "",
+        "Full name: Ada Lovelace",
+        "Email: ada@example.com",
+        "Phone: +355 69 123 4567",
+        "Dates: 14 October 2026, 11:00-14:00",
+        "Type: Event Room",
+        "Was: confirmed",
+        "",
+        LINK,
+      ].join("\n"),
+    );
+  });
+
+  it("leaves out what the booking never had", () => {
+    const bare: Booking = {
+      id: BOOKING.id,
+      fullName: "Ada",
+      status: "cancelled",
+      createdAt: BOOKING.createdAt,
+    };
+    expect(guestCancelledText(bare, "new").split("\n")).toEqual([
+      "Cancelled by the guest",
+      "",
+      "Full name: Ada",
+      "Was: new",
+      "",
+      LINK,
+    ]);
+  });
+
+  it("ends on the booking's link, so a reply to it still finds the booking", () => {
+    expect(bookingIdIn(guestCancelledText(BOOKING, "new"))).toBe(BOOKING.id);
+  });
+
+  it("offers no reply hint: there is nothing to answer", () => {
+    vi.stubEnv("TELEGRAM_WEBHOOK_SECRET", WEBHOOK_SECRET);
+    expect(guestCancelledText(BOOKING, "new")).not.toContain(REPLY_HINT);
+  });
+
+  it("clips a long name like the alert does", () => {
+    const text = guestCancelledText(
+      { ...BOOKING, fullName: "x".repeat(500) },
+      "new",
+    );
+    expect(text).toContain(`Full name: ${"x".repeat(200)}...`);
+  });
+});
+
+describe("notifyGuestCancelled", () => {
+  it("sends the notice to the owner's chat as plain text, with no reply box", async () => {
+    const fetchMock = stubReplies();
+    expect(await notifyGuestCancelled(BOOKING, "confirmed")).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0][0]).toBe(SEND_URL);
+    expect(sentMessage(fetchMock)).toEqual({
+      chat_id: BOT_CHAT,
+      text: guestCancelledText(BOOKING, "confirmed"),
+      link_preview_options: { is_disabled: true },
+    });
+  });
+
+  it("sends nothing while the bot is not configured", async () => {
+    const fetchMock = stubFetch();
+    expect(await notifyGuestCancelled(BOOKING, "new")).toBe(false);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("reports false instead of throwing when Telegram cannot be reached", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    stubTelegram();
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline")));
+    expect(await notifyGuestCancelled(BOOKING, "new")).toBe(false);
   });
 });

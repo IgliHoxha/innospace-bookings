@@ -37,6 +37,7 @@ const PRIVATE_PATHS = [
   "/login",
   "/dashboard",
   "/dashboard/anything",
+  "/cancel/9f1c-abc",
   "/api/bookings",
   "/api/bookings/9f1c-abc",
   "/api/login",

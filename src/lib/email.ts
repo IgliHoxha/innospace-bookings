@@ -6,6 +6,7 @@ import {
   optionalEnv,
   requireEnv,
 } from "./env-app";
+import { cancelUrl } from "./guest-cancel";
 import type { Booking, ContactInfo } from "./types";
 import {
   REVIEW_EMAIL_HEADING,
@@ -14,10 +15,15 @@ import {
   reviewEmailText,
 } from "./review";
 import {
+  RECEIVED_EMAIL_HEADING,
+  bookingSummary,
   emailBodyText,
   emailHeading,
   emailPreheader,
   emailSubject,
+  receivedEmailPreheader,
+  receivedEmailSubject,
+  receivedEmailText,
   type EmailStatus,
 } from "./templates";
 
@@ -25,6 +31,10 @@ const BRAND = "#25bdad";
 // Neutral ink, not brand plum: dark-mode inversion keeps hue, so a plum-tinted grey comes back pink.
 const INK = "#000000";
 const RED = "#b91c1c";
+// Label grey and the pending badge's amber pair.
+const GREY = "#6b7280";
+const AMBER_BG = "#fef3c7";
+const AMBER_INK = "#92400e";
 
 // Gmail's image proxy caches per URL, so bump this whenever logo-mark.svg changes.
 const LOGO_VERSION = "6";
@@ -93,6 +103,23 @@ function textToHtml(text: string): string {
       return `<p style="margin:0 0 14px;color:${INK};font-size:14px;line-height:1.6">${safe}</p>`;
     })
     .join("");
+}
+
+// The booking's rows in a tinted box, the status as a pill. Divs only: a table made Gmail split the card.
+function summaryHtml(rows: [string, string][]): string {
+  const row = ([label, value]: [string, string]) => {
+    const shown =
+      label === "Status"
+        ? `<span style="display:inline-block;padding:1px 10px;border-radius:999px;background:${AMBER_BG};color:${AMBER_INK};font-size:12px;font-weight:600">${escapeHtml(value)}</span>`
+        : `<strong>${escapeHtml(value)}</strong>`;
+    return `<div><span style="color:${GREY}">${escapeHtml(label)}:</span> ${shown}</div>`;
+  };
+  return `<div style="margin:0 0 14px;padding:14px 16px;background:#f9fafb;border:1px solid #e5e7eb;border-radius:10px;color:${INK};font-size:14px;line-height:1.8">${rows.map(row).join("")}</div>`;
+}
+
+// Outlined, not filled: cancelling is offered, never the email's loudest thing.
+function cancelButtonHtml(href: string): string {
+  return `<p style="margin:0 0 20px"><a href="${escapeHtml(href)}" style="display:inline-block;padding:10px 22px;border:1px solid ${RED};border-radius:999px;color:${RED};font-size:14px;font-weight:600;text-decoration:none">Cancel booking</a></p>`;
 }
 
 // Stops a client scraping past the preheader. Zero-width characters only: Gmail showed real spaces as a gap.
@@ -182,6 +209,38 @@ export async function sendCustomerStatusEmail(
       contact,
       // Built from the booking, never from `body`: an edited body could open with anything.
       preheader: emailPreheader(booking, status, contact),
+    }),
+  });
+}
+
+/** Tells the guest their request arrived and is not confirmed yet, with its status and a cancel button. True only when accepted. */
+export async function sendBookingReceivedEmail(
+  booking: Booking,
+): Promise<boolean> {
+  const to = booking.email?.trim();
+  // Asked before client(), whose warning would print on every booking while email is off.
+  if (!to || !optionalEnv("RESEND_API_KEY")) return false;
+  const resend = client();
+  if (!resend) return false;
+
+  const contact = getContactFromEnv();
+  const text = receivedEmailText(booking, contact);
+
+  return deliver(resend, "received email", {
+    to,
+    subject: receivedEmailSubject(booking),
+    html: shell({
+      accent: BRAND,
+      heading: RECEIVED_EMAIL_HEADING,
+      bodyHtml: [
+        textToHtml(text.intro),
+        summaryHtml(bookingSummary(booking)),
+        textToHtml(text.outro),
+        cancelButtonHtml(cancelUrl(booking.id)),
+        textToHtml(text.signOff),
+      ].join(""),
+      contact,
+      preheader: receivedEmailPreheader(booking, contact),
     }),
   });
 }

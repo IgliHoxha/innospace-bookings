@@ -29,27 +29,52 @@ function clip(value: string | undefined, max: number): string {
     : chars.join("");
 }
 
-/** The alert's text, one line per detail given. Sent without parse_mode: a guest's stray "_" or "<" would be refused. */
-export function newBookingText(booking: Booking): string {
-  const details: [label: string, value: string][] = [
-    ["Full name", clip(booking.fullName, FIELD_MAX)],
-    ["Email", clip(booking.email, FIELD_MAX)],
-    ["Phone", clip(booking.phoneNumber, FIELD_MAX)],
-    ["Dates", formatDateRangeLong(booking.from, booking.to) ?? ""],
-    ["Type", booking.plan ? bookingTypeLabel(booking) : ""],
-    ["Notes", clip(booking.note, NOTE_MAX)],
-  ];
+// One line per detail given, under `title`, closing on the booking's dashboard link.
+function bookingText(
+  title: string,
+  booking: Booking,
+  details: [label: string, value: string][],
+  hint: string[] = [],
+): string {
   return [
-    "New booking",
+    title,
     "",
     ...details
       .filter(([, value]) => value)
       .map(([label, value]) => `${label}: ${value}`),
     "",
-    ...(repliesEnabled() ? [REPLY_HINT, ""] : []),
+    ...hint,
     // Must stay the last line: a reply finds its booking by this link's id, and guest text cannot follow it.
     `${appBaseUrl()}/dashboard#${booking.id}`,
   ].join("\n");
+}
+
+function whoAndWhen(booking: Booking): [label: string, value: string][] {
+  return [
+    ["Full name", clip(booking.fullName, FIELD_MAX)],
+    ["Email", clip(booking.email, FIELD_MAX)],
+    ["Phone", clip(booking.phoneNumber, FIELD_MAX)],
+    ["Dates", formatDateRangeLong(booking.from, booking.to) ?? ""],
+    ["Type", booking.plan ? bookingTypeLabel(booking) : ""],
+  ];
+}
+
+/** The alert's text, one line per detail given. Sent without parse_mode: a guest's stray "_" or "<" would be refused. */
+export function newBookingText(booking: Booking): string {
+  return bookingText(
+    "New booking",
+    booking,
+    [...whoAndWhen(booking), ["Notes", clip(booking.note, NOTE_MAX)]],
+    repliesEnabled() ? [REPLY_HINT, ""] : [],
+  );
+}
+
+/** What the owner is told when a guest cancels through their email. `was` is the status it had until then. */
+export function guestCancelledText(booking: Booking, was: string): string {
+  return bookingText("Cancelled by the guest", booking, [
+    ...whoAndWhen(booking),
+    ["Was", was],
+  ]);
 }
 
 const ALERT_ID =
@@ -107,6 +132,14 @@ export async function notifyNewBooking(booking: Booking): Promise<boolean> {
       },
     }),
   }));
+}
+
+/** Tells the owner a guest cancelled. Never throws, like the alert. */
+export async function notifyGuestCancelled(
+  booking: Booking,
+  was: string,
+): Promise<boolean> {
+  return send(() => ({ text: guestCancelledText(booking, was) }));
 }
 
 /** Sends `text` to the owner's chat, with the same promise as the alert. */

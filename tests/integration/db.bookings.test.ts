@@ -549,6 +549,49 @@ describe("updateBookingStatus", () => {
   });
 });
 
+describe("cancelOpenBooking", () => {
+  it.each(["new", "confirmed"] as const)(
+    "cancels a %s booking and returns it",
+    async (status) => {
+      const b = await db.createBooking(input());
+      await db.updateBookingStatus(b.id, status);
+      const cancelled = await db.cancelOpenBooking(b.id);
+      expect(cancelled).toEqual({ ...b, status: "cancelled" });
+      expect((await db.getBooking(b.id))?.status).toBe("cancelled");
+    },
+  );
+
+  it.each(["cancelled", "deleted"] as const)(
+    "leaves a %s booking as it is and returns null",
+    async (status) => {
+      const b = await db.createBooking(input());
+      await db.updateBookingStatus(b.id, status);
+      expect(await db.cancelOpenBooking(b.id)).toBeNull();
+      expect((await db.getBooking(b.id))?.status).toBe(status);
+    },
+  );
+
+  it("returns null for a missing id", async () => {
+    await db.createBooking(input());
+    expect(await db.cancelOpenBooking("ghost")).toBeNull();
+  });
+
+  it("touches no other booking, even one by the same guest", async () => {
+    const mine = await db.createBooking(input());
+    const other = await db.createBooking(input({ from: "2026-07-02" }));
+    await db.cancelOpenBooking(mine.id);
+    expect((await db.getBooking(other.id))?.status).toBe("new");
+  });
+
+  it("moves the booking from one tab's tally to the other", async () => {
+    const b = await db.createBooking(input());
+    await db.cancelOpenBooking(b.id);
+    const { counts } = await db.queryBookings();
+    expect(counts.new).toBe(0);
+    expect(counts.cancelled).toBe(1);
+  });
+});
+
 describe("setReviewAsked", () => {
   afterEach(() => vi.useRealTimers());
 

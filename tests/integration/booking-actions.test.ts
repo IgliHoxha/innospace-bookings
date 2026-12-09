@@ -98,3 +98,121 @@ describe("changeBookingStatus", () => {
     expect(log).toHaveBeenCalledTimes(2);
   });
 });
+
+describe("acknowledgeBooking", () => {
+  it("emails the guest that the request is awaiting confirmation", async () => {
+    const b = await seed();
+    expect(await actions.acknowledgeBooking(b)).toBe(true);
+    expect(send).toHaveBeenCalledTimes(1);
+    const mail = send.mock.calls[0][0];
+    expect(mail.to).toEqual(["ada@example.com"]);
+    expect(mail.subject).toContain("awaiting confirmation");
+    // The booking is still new: this email decides nothing.
+    expect((await db.getBooking(b.id))?.status).toBe("new");
+  });
+
+  it("carries a link the stored booking's own token opens", async () => {
+    const { isCancelToken } = await import("@/lib/guest-cancel");
+    const b = await seed();
+    await actions.acknowledgeBooking(b);
+    const html = send.mock.calls[0][0].html as string;
+    const token = new RegExp(`/cancel/${b.id}\\?t=([A-Za-z0-9_-]+)"`).exec(
+      html,
+    );
+    expect(isCancelToken(b.id, token?.[1])).toBe(true);
+  });
+
+  it("reports false for a booking with no address", async () => {
+    const b = await db.createBooking({ fullName: "Walk In" });
+    expect(await actions.acknowledgeBooking(b)).toBe(false);
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("reports false while email is switched off", async () => {
+    vi.stubEnv("RESEND_API_KEY", "");
+    expect(await actions.acknowledgeBooking(await seed())).toBe(false);
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("reports false instead of throwing when the send fails", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const b = await seed();
+
+    send.mockResolvedValueOnce({ data: null, error: { message: "bounced" } });
+    expect(await actions.acknowledgeBooking(b)).toBe(false);
+
+    send.mockRejectedValueOnce(new Error("network down"));
+    expect(await actions.acknowledgeBooking(b)).toBe(false);
+    expect(log).toHaveBeenCalledTimes(2);
+  });
+
+  it("reports false instead of throwing when the config is incomplete", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.stubEnv("EMAIL_FROM", "");
+    expect(await actions.acknowledgeBooking(await seed())).toBe(false);
+    expect(log).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("cancelByGuest", () => {
+  // Monday 12 October 2026, 10:30 in Tirana.
+  const NOW = new Date("2026-10-12T08:30:00Z");
+  const booked = (from: string) =>
+    db.createBooking({
+      fullName: "Ada",
+      email: "ada@example.com",
+      plan: "daily-pass",
+      from,
+    });
+
+  it.each(["new", "confirmed"] as const)(
+    "cancels a %s booking and says what it was",
+    async (was) => {
+      const b = await booked("2026-10-14");
+      await db.updateBookingStatus(b.id, was);
+      const result = await actions.cancelByGuest(b.id, NOW);
+      expect(result.state).toBe("cancelled");
+      expect(result.changed).toEqual({
+        booking: { ...b, status: "cancelled" },
+        was,
+      });
+      expect((await db.getBooking(b.id))?.status).toBe("cancelled");
+    },
+  );
+
+  it("emails nobody: the guest asked for it themselves", async () => {
+    const b = await booked("2026-10-14");
+    await actions.cancelByGuest(b.id, NOW);
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("reports a second request as cancelled, with nothing changed", async () => {
+    const b = await booked("2026-10-14");
+    await actions.cancelByGuest(b.id, NOW);
+    expect(await actions.cancelByGuest(b.id, NOW)).toEqual({
+      state: "cancelled",
+    });
+  });
+
+  it("leaves a booking whose dates have passed as it was", async () => {
+    const b = await booked("2026-10-09");
+    await db.updateBookingStatus(b.id, "confirmed");
+    expect(await actions.cancelByGuest(b.id, NOW)).toEqual({ state: "ended" });
+    expect((await db.getBooking(b.id))?.status).toBe("confirmed");
+  });
+
+  it("reports a deleted or missing booking as gone", async () => {
+    const b = await booked("2026-10-14");
+    await db.updateBookingStatus(b.id, "deleted");
+    expect(await actions.cancelByGuest(b.id, NOW)).toEqual({ state: "gone" });
+    expect((await db.getBooking(b.id))?.status).toBe("deleted");
+    expect(await actions.cancelByGuest("ghost", NOW)).toEqual({
+      state: "gone",
+    });
+  });
+
+  it("cancels a booking that gave no dates", async () => {
+    const b = await seed();
+    expect((await actions.cancelByGuest(b.id, NOW)).state).toBe("cancelled");
+  });
+});

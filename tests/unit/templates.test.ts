@@ -255,3 +255,109 @@ describe("contact footer", () => {
     expect(body).not.toContain("access instructions");
   });
 });
+
+describe("guestStatusLabel", () => {
+  it("puts each status in the guest's words", () => {
+    expect(t.guestStatusLabel("new")).toBe("Awaiting confirmation");
+    expect(t.guestStatusLabel("confirmed")).toBe("Confirmed");
+    expect(t.guestStatusLabel("cancelled")).toBe("Cancelled");
+    expect(t.guestStatusLabel("deleted")).toBe("Removed");
+  });
+});
+
+describe("bookingSummary", () => {
+  it("lists the plan, the dates and the status", () => {
+    expect(t.bookingSummary(base)).toEqual([
+      ["Booking", "Day Pass"],
+      ["Dates", "1 July 2026"],
+      ["Status", "Awaiting confirmation"],
+    ]);
+  });
+
+  it("keeps the hours of a room booking", () => {
+    expect(t.bookingSummary(ROOM)[1]).toEqual([
+      "Dates",
+      "12 October 2026, 11:00-14:00",
+    ]);
+  });
+
+  it("leaves the dates out when none were given or they cannot be read", () => {
+    const rows = (from?: string) =>
+      t.bookingSummary({ ...base, from }).map(([label]) => label);
+    expect(rows(undefined)).toEqual(["Booking", "Status"]);
+    expect(rows("soon")).toEqual(["Booking", "Status"]);
+  });
+
+  it("follows the booking's status", () => {
+    const status = (b: Booking) => t.bookingSummary(b).at(-1);
+    expect(status({ ...base, status: "confirmed" })).toEqual([
+      "Status",
+      "Confirmed",
+    ]);
+    expect(status({ ...base, status: "cancelled" })).toEqual([
+      "Status",
+      "Cancelled",
+    ]);
+  });
+});
+
+describe("the received email's copy", () => {
+  it("says in the subject that the request is not confirmed yet", () => {
+    expect(t.receivedEmailSubject(base)).toBe(
+      "Your Day Pass request for 1 July 2026 is awaiting confirmation",
+    );
+    expect(t.receivedEmailSubject(ROOM)).toBe(
+      "Your Event Room request for 12 October 2026, 11:00-14:00 is awaiting confirmation",
+    );
+  });
+
+  it("drops the dates from the subject when there are none", () => {
+    expect(t.receivedEmailSubject({ ...base, from: undefined })).toBe(
+      "Your Day Pass request is awaiting confirmation",
+    );
+  });
+
+  it("never reads as a confirmation", () => {
+    expect(t.receivedEmailSubject(base)).not.toMatch(/confirmed|Confirmation/);
+    expect(t.RECEIVED_EMAIL_HEADING).toBe("Booking request received");
+  });
+
+  it("names the booking, the organisation and the wait in the preheader", () => {
+    const preheader = t.receivedEmailPreheader(base, MINIMAL);
+    expect(preheader).toContain(
+      "Received: Day Pass for 1 July 2026 at InnoSpace Tirana.",
+    );
+    expect(preheader).toContain("not confirmed yet");
+    // Long enough to fill a notification snippet without the padding.
+    expect(preheader.length).toBeGreaterThanOrEqual(110);
+  });
+
+  it("greets by first name and says it is not confirmed yet", () => {
+    const { intro } = t.receivedEmailText(base, MINIMAL);
+    expect(intro.split("\n")[0]).toBe("Hi Ada,");
+    expect(intro).toContain("booking request at InnoSpace Tirana");
+    expect(intro).toContain("it is not confirmed yet");
+  });
+
+  it("greets 'there' when no name was given", () => {
+    const { intro } = t.receivedEmailText(
+      { ...base, fullName: undefined },
+      MINIMAL,
+    );
+    expect(intro.split("\n")[0]).toBe("Hi there,");
+  });
+
+  it("promises a second email and leads into the cancel button", () => {
+    const { outro } = t.receivedEmailText(base, MINIMAL);
+    expect(outro).toContain("email you again as soon as your booking is");
+    expect(outro.trimEnd().endsWith("cancel the request here:")).toBe(true);
+  });
+
+  it("signs off as the organisation, without the access details a confirmed guest gets", () => {
+    const { intro, outro, signOff } = t.receivedEmailText(base, FULL);
+    expect(signOff).toBe("Best regards,\nInnoSpace Tirana");
+    const all = [intro, outro, signOff].join("\n");
+    expect(all).not.toContain("access instructions");
+    expect(all).not.toContain("1 Test St");
+  });
+});

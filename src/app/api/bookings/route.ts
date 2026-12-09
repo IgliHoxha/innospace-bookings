@@ -13,6 +13,7 @@ import {
 } from "@/lib/cors";
 import { verifyTurnstile } from "@/lib/turnstile";
 import { notifyNewBooking } from "@/lib/telegram";
+import { acknowledgeBooking } from "@/lib/booking-actions";
 import { requireSession } from "@/lib/api-auth";
 import { jsonError } from "@/lib/api-response";
 import { bookingDatesError } from "@/lib/booking-dates";
@@ -75,8 +76,10 @@ export async function POST(req: NextRequest) {
 
     const booking = await createBooking(input);
 
-    // Sent once the response has gone, so the guest never waits on Telegram.
-    after(() => notifyNewBooking(booking));
+    // Sent once the response has gone, so the guest never waits on Telegram or the mailer.
+    after(() =>
+      Promise.all([notifyNewBooking(booking), acknowledgeBooking(booking)]),
+    );
 
     return NextResponse.json(
       { ok: true, id: booking.id },

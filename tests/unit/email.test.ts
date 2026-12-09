@@ -585,3 +585,142 @@ describe("sendReviewRequestEmail", () => {
     error.mockRestore();
   });
 });
+
+describe("sendBookingReceivedEmail", () => {
+  // The link the button carries: this app's cancel page, signed for this booking.
+  const CANCEL_LINK =
+    /<a href="(https:\/\/booking\.innospacetirana\.com\/cancel\/bk_1\?t=[A-Za-z0-9_-]{43})"/;
+
+  it("tells the guest their request arrived and is awaiting confirmation", async () => {
+    expect(await email.sendBookingReceivedEmail(BOOKING)).toBe(true);
+    expect(send).toHaveBeenCalledTimes(1);
+    const mail = send.mock.calls[0][0];
+    expect(mail.from).toBe("onboarding@resend.dev");
+    expect(mail.to).toEqual(["ada@example.com"]);
+    expect(mail.subject).toBe(
+      "Your Day Pass request for 1 July 2026 is awaiting confirmation",
+    );
+    expect(mail.html).toContain("Booking request received");
+    expect(mail.html).toContain("Hi Ada,");
+    expect(mail.html).toContain("it is not confirmed yet");
+  });
+
+  it("shows what was booked and its status", async () => {
+    await email.sendBookingReceivedEmail(BOOKING);
+    const html = htmlOf();
+    expect(html).toContain("Booking:</span> <strong>Day Pass</strong>");
+    expect(html).toContain("Dates:</span> <strong>1 July 2026</strong>");
+    expect(html).toMatch(/Status:<\/span> <span [^>]*>Awaiting confirmation</);
+  });
+
+  it("leaves the dates row out of a request that gave none", async () => {
+    await email.sendBookingReceivedEmail({ ...BOOKING, from: undefined });
+    expect(htmlOf()).not.toContain("Dates:");
+    expect(htmlOf()).toContain("Status:");
+  });
+
+  it("carries a cancel button that opens this booking's signed cancel page", async () => {
+    const { cancelUrl } = await import("@/lib/guest-cancel");
+    await email.sendBookingReceivedEmail(BOOKING);
+    const link = CANCEL_LINK.exec(htmlOf());
+    expect(link?.[1]).toBe(cancelUrl("bk_1"));
+    expect(htmlOf()).toMatch(
+      /<a href="[^"]*\/cancel\/[^>]*>Cancel booking<\/a>/,
+    );
+  });
+
+  it("puts the button under the status and above the sign-off", async () => {
+    await email.sendBookingReceivedEmail(BOOKING);
+    const html = htmlOf();
+    const at = (text: string) => html.indexOf(text);
+    expect(at("Status:")).toBeGreaterThan(-1);
+    expect(at("Status:")).toBeLessThan(at("Cancel booking"));
+    expect(at("Cancel booking")).toBeLessThan(at("Best regards,"));
+  });
+
+  it("sends the cancel link to APP_BASE_URL when one is set", async () => {
+    vi.stubEnv("APP_BASE_URL", "https://staging.example.com/");
+    await email.sendBookingReceivedEmail(BOOKING);
+    expect(htmlOf()).toContain(
+      '<a href="https://staging.example.com/cancel/bk_1?t=',
+    );
+  });
+
+  // A <table> made Gmail split the card, so the summary and the button are divs and a link.
+  it("builds the summary and the button without a table", async () => {
+    await email.sendBookingReceivedEmail(BOOKING);
+    expect(htmlOf()).not.toContain("<table");
+  });
+
+  it("carries a preview line saying it is not confirmed yet", async () => {
+    await email.sendBookingReceivedEmail(BOOKING);
+    const html = htmlOf();
+    expect(html).toContain("Received: Day Pass for 1 July 2026 at Test Org.");
+    expect(html.indexOf("Received:")).toBeLessThan(html.indexOf(">inno<"));
+  });
+
+  it("escapes what the guest typed", async () => {
+    await email.sendBookingReceivedEmail({
+      ...BOOKING,
+      fullName: '<img src=x onerror="alert(1)">',
+    });
+    expect(htmlOf()).not.toContain("<img src=x");
+    expect(htmlOf()).toContain("Hi &lt;img,");
+  });
+
+  it("uses the brand accent, not the cancellation's red, for the heading", async () => {
+    await email.sendBookingReceivedEmail(BOOKING);
+    expect(htmlOf()).toContain("color:#25bdad;font-size:22px");
+  });
+
+  it("carries EMAIL_REPLY_TO like every other email", async () => {
+    vi.stubEnv("EMAIL_REPLY_TO", "info@example.test");
+    await email.sendBookingReceivedEmail(BOOKING);
+    expect(send.mock.calls[0][0].replyTo).toBe("info@example.test");
+  });
+
+  it("trims the address it sends to", async () => {
+    await email.sendBookingReceivedEmail({
+      ...BOOKING,
+      email: "  ada@example.com ",
+    });
+    expect(send.mock.calls[0][0].to).toEqual(["ada@example.com"]);
+  });
+
+  it("sends nothing, quietly, when the booking has no email address", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect(
+      await email.sendBookingReceivedEmail({ ...BOOKING, email: undefined }),
+    ).toBe(false);
+    expect(
+      await email.sendBookingReceivedEmail({ ...BOOKING, email: "  " }),
+    ).toBe(false);
+    expect(send).not.toHaveBeenCalled();
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it("sends nothing, quietly, while the mail key is unset", async () => {
+    vi.stubEnv("RESEND_API_KEY", "");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect(await email.sendBookingReceivedEmail(BOOKING)).toBe(false);
+    expect(send).not.toHaveBeenCalled();
+    // It runs on every booking, so a machine with email off must not log each one.
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it("reports an email Resend rejected as not sent, and logs why", async () => {
+    send.mockResolvedValueOnce({
+      data: null,
+      error: { message: "domain not verified" },
+    });
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(await email.sendBookingReceivedEmail(BOOKING)).toBe(false);
+    expect(log).toHaveBeenCalledWith(
+      "[email] received email was rejected:",
+      "domain not verified",
+    );
+    log.mockRestore();
+  });
+});

@@ -127,8 +127,12 @@ The dashboard sits behind a branded sign-in (rate-limited per IP):
 ## API
 
 - `POST /api/bookings`: public; the website posts a booking here (origin-gated to
-  `ALLOWED_ORIGINS`, honeypot + Turnstile). `201` on success; the Telegram
-  alert, when one is configured, goes out after the response.
+  `ALLOWED_ORIGINS`, honeypot + Turnstile). `201` on success; the guest's
+  "request received" email and the Telegram alert, when configured, go out
+  after the response.
+- `POST /api/bookings/:id/cancel`: public; `{ token }`. A guest cancels their own
+  booking with the token from their email (`403` without it, `404` for a deleted
+  booking, `409` once its dates have passed). No session.
 - `GET /api/bookings`: protected; a filtered, searchable, paginated page.
 - `DELETE /api/bookings`: protected; permanently removes soft-deleted rows.
 - `PATCH /api/bookings/:id`: protected; `{ status, emailBody? }`. On
@@ -151,6 +155,23 @@ depth alongside the `sameSite=lax` cookie), then the session guard in
 `src/lib/templates.ts` holds the confirm/cancel bodies (shared by the mailer and
 the dashboard preview, so the preview matches what's sent). Each booking row in
 the dashboard has an editable Confirm/Cancel email; your edits are sent verbatim.
+
+### Request received, with a cancel button
+
+Every stored booking that left an address gets one email straight away: the
+request arrived, it is **not confirmed yet**, what was asked for, its status
+("Awaiting confirmation") and a **Cancel booking** button. It needs
+`RESEND_API_KEY` like the other emails and is sent after the response, so a slow
+or failing mailer never costs a booking.
+
+The button opens `/cancel/<booking id>?t=<token>` on this app (`APP_BASE_URL`).
+The token is an HMAC of the booking id under `AUTH_SECRET`, so a link cancels
+its own booking and no other, and changing `AUTH_SECRET` voids every link
+already sent. The page only asks: the cancellation is the button on it, so a
+mail scanner that follows links cancels nothing. A guest can cancel a booking
+that is new or confirmed until its last day has passed. The booking moves to
+Cancelled, the guest is sent no email (the "fully booked" cancellation is the
+owner's), and the owner gets a Telegram message, "Cancelled by the guest".
 
 ### Automatic review request
 
@@ -344,14 +365,17 @@ src/
   app/
     api/bookings/route.ts        POST (create), GET (list)
     api/bookings/[id]/route.ts   PATCH (status + customer email, review marker)
+    api/bookings/[id]/cancel/route.ts  POST (a guest cancels with their email's token)
     api/login/route.ts           login / logout
     api/telegram/webhook/route.ts  POST (replies to a booking alert)
+    cancel/[id]/                 public page behind the email's cancel button
     dashboard/                   protected dashboard
     login/                       login page
   lib/
     db.ts        SQLite storage + users/auth
     email.ts     Resend customer emails
     booking-actions.ts  confirm / cancel / delete, for the dashboard and Telegram
+    guest-cancel.ts  the signed cancel link and when it may still be used
     telegram.ts  new-booking alert to the owner
     telegram-reply.ts  acting on a yes / no / delete reply to it
     templates.ts email bodies + pricing (shared with the UI)

@@ -846,6 +846,49 @@ tr:last-child td {
   line-height: 1;
 }
 
+/* The guest's cancel page: the login card, a little wider, with the booking's rows in it. */
+.cancel-card {
+  max-width: 420px;
+}
+.cancel-card h1 {
+  margin: 0 0 18px;
+  color: var(--ink);
+  font-size: 21px;
+  line-height: 1.3;
+}
+.cancel-summary {
+  margin: 0 0 18px;
+  padding: 4px 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: #f9fafb;
+  font-size: 14px;
+  text-align: left;
+}
+.cancel-summary div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 0;
+}
+.cancel-summary div + div {
+  border-top: 1px solid var(--border);
+}
+.cancel-summary dt {
+  color: var(--muted);
+}
+.cancel-summary dd {
+  margin: 0;
+  color: var(--ink);
+  font-weight: 600;
+  text-align: right;
+}
+/* The guest's wording is a sentence, not a one-word status. */
+.cancel-summary .badge {
+  text-transform: none;
+}
+
 /* Responsive polish - mirror the marketing site tightening on small screens. */
 @media (max-width: 640px) {
   .container {

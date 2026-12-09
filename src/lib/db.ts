@@ -432,6 +432,14 @@ export async function updateBookingStatus(
   return res.changes === 0 ? null : findBooking(id);
 }
 
+/** A guest's own cancellation: only a booking still new or confirmed changes. Null when nothing did. */
+export async function cancelOpenBooking(id: string): Promise<Booking | null> {
+  const res = prep(
+    "UPDATE bookings SET status = 'cancelled' WHERE id = ? AND status IN ('new', 'confirmed')",
+  ).run(id);
+  return res.changes === 0 ? null : findBooking(id);
+}
+
 // One person is asked once, however often they book: the stamps sit on the guest.
 const NEVER_ASKED = "reviewAskedAt IS NULL AND reviewEmailedAt IS NULL";
 

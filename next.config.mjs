@@ -45,6 +45,8 @@ const nextConfig = {
       { source: "/", headers: noStore },
       { source: "/dashboard/:path*", headers: noStore },
       { source: "/login", headers: noStore },
+      // A guest's cancel page shows their booking to whoever holds the link, so no cache may keep a copy.
+      { source: "/cancel/:path*", headers: noStore },
       { source: "/api/:path*", headers: noStore },
     ];
   },
