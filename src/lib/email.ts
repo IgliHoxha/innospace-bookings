@@ -220,6 +220,13 @@ function preheaderHtml(text: string): string {
   return `<div style="display:none;font-size:0;line-height:0;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all">${escapeHtml(text)}${PREHEADER_PAD}</div>`;
 }
 
+// From this width the footer's two halves share a line: no phone is this wide, and Gmail's card always is.
+const FOOTER_WIDE_PX = 481;
+
+// Gmail honours a style block only from the head and strips every flex property, so the footer is
+// stacked as written and this one rule floats its halves apart where both fit.
+const HEAD = `<head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><style>@media screen and (min-width:${FOOTER_WIDE_PX}px){.footer-name{float:left}.footer-credit{float:right}}</style></head>`;
+
 function shell(opts: {
   accent: string;
   heading: string;
@@ -228,10 +235,11 @@ function shell(opts: {
   preheader: string;
 }): string {
   const { accent, heading, bodyHtml, contact, preheader } = opts;
-  // The footer is a wrapping flex row: name left and pill right, or stacked on the left edge where both do not fit.
-  // Without flex (Gmail's app on a non-Google account) the two inline-blocks wrap the same way.
   // No border under the header: the accent rule closes it. The rule zeroes its type, or line-height fattens its 2px.
-  return `
+  return `<!doctype html>
+<html lang="en">
+${HEAD}
+<body>
   ${preheaderHtml(preheader)}
   <div style="background:#f4f6f8;padding:28px 12px;font-family:${FONT_STACK}">
     <div style="max-width:560px;margin:0 auto;background:#fff;border-radius:14px;overflow:hidden;border:1px solid #e5e7eb">
@@ -243,12 +251,14 @@ function shell(opts: {
         <h1 style="margin:0 0 16px;color:${accent};font-size:22px">${heading}</h1>
         ${bodyHtml}
       </div>
-      <div style="padding:14px 28px;background:#fafafa;border-top:1px solid ${DIVIDER};color:#a59ba5;font-size:12px;line-height:32px;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center">
-        <span style="display:inline-block;vertical-align:middle;margin-right:12px;white-space:nowrap;color:${INK}">${escapeHtml(contact.org)}</span>
-        <span style="display:inline-block;vertical-align:middle;line-height:0">${creditPill()}</span>
+      <div style="padding:14px 28px;background:#fafafa;border-top:1px solid ${DIVIDER};color:#a59ba5;font-size:12px;line-height:32px;overflow:hidden">
+        <span class="footer-name" style="display:block;color:${INK}">${escapeHtml(contact.org)}</span>
+        <span class="footer-credit" style="display:block;line-height:0">${creditPill()}</span>
       </div>
     </div>
-  </div>`;
+  </div>
+</body>
+</html>`;
 }
 
 // What the inbox shows as the sender, in place of the bare address.

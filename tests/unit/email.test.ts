@@ -981,28 +981,37 @@ describe("the bottom of a confirmation", () => {
 });
 
 describe("the footer", () => {
-  // Broken word by word, a phone would show "Innospace / Tirana".
-  it("names the organisation in ink, in one piece that cannot break", async () => {
-    expect(await sentHtml()).toContain(
-      '<span style="display:inline-block;vertical-align:middle;margin-right:12px;white-space:nowrap;color:#000000">Test Org</span>',
+  it("names the organisation in ink over the pill, each a line of its own as written", async () => {
+    expect(await sentHtml()).toMatch(
+      /<span class="footer-name" style="display:block;color:#000000">Test Org<\/span>\s*<span class="footer-credit" style="display:block;line-height:0"><a href="https:\/\/stackrover\.tech"/,
     );
   });
 
-  // A floated pill left the name under it on the opposite edge of a phone.
-  it("is a wrapping row with no float, so a phone stacks both on the left edge", async () => {
+  // Gmail strips every flex property; an inline float put a phone's two lines on opposite edges.
+  it("writes no flex and no float into the footer itself", async () => {
     const footer = (await sentHtml()).split("background:#fafafa")[1];
-    expect(footer.split('">')[0]).toContain(
-      "display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center",
-    );
+    expect(footer).not.toContain("flex");
+    expect(footer).not.toContain("justify");
     expect(footer).not.toContain("float:");
   });
 
-  it("puts the name before the pill, so the name is on top when they stack", async () => {
-    const footer = (await sentHtml()).split("background:#fafafa")[1];
-    expect(footer.indexOf("Test Org")).toBeGreaterThan(-1);
-    expect(footer.indexOf("Test Org")).toBeLessThan(
-      footer.indexOf("stackrover.tech"),
+  it("floats the name left and the pill right only on a screen wider than a phone", async () => {
+    const html = await sentHtml();
+    expect(html).toContain(
+      "<style>@media screen and (min-width:481px){.footer-name{float:left}.footer-credit{float:right}}</style>",
     );
+    expect(html.match(/<style>/g)).toHaveLength(1);
+  });
+
+  // Gmail reads a style block from the head alone and drops one found in the body.
+  it("is a whole document with that rule in its head", async () => {
+    const html = await sentHtml();
+    expect(html.startsWith("<!doctype html>")).toBe(true);
+    expect(html.trimEnd().endsWith("</html>")).toBe(true);
+    const head = html.slice(html.indexOf("<head>"), html.indexOf("</head>"));
+    expect(head).toContain("<style>");
+    expect(html.indexOf("</head>")).toBeLessThan(html.indexOf("<body>"));
+    expect(html.slice(html.indexOf("<body>"))).not.toContain("<style");
   });
 
   it("carries no website link", async () => {
@@ -1016,7 +1025,7 @@ describe("the footer", () => {
   it("credits the builder in a pill that keeps its own height", async () => {
     const html = await sentHtml();
     expect(html).toContain(
-      '<span style="display:inline-block;vertical-align:middle;line-height:0"><a href="https://stackrover.tech"',
+      '<span class="footer-credit" style="display:block;line-height:0"><a href="https://stackrover.tech"',
     );
     expect(html).toContain("Created by <span");
     expect(html).toContain(">stackrover.tech</span>");
@@ -1040,7 +1049,9 @@ describe("the footer", () => {
     await email.sendReviewRequestEmail({ ...BOOKING, status: "confirmed" });
     for (const call of [0, 1, 2]) {
       expect(htmlOf(call)).toContain("stackrover-mark.png?v=1");
-      expect(htmlOf(call)).toContain("line-height:32px;display:flex");
+      expect(htmlOf(call)).toContain("line-height:32px;overflow:hidden");
+      expect(htmlOf(call)).toContain("(min-width:481px){.footer-name{");
+      expect(htmlOf(call)).toContain('class="footer-credit"');
     }
   });
 });
