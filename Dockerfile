@@ -20,8 +20,9 @@ ENV NPM_CONFIG_UPDATE_NOTIFIER=false
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 # Next's compiler cache outlives the layer too, so a build recompiles only the
-# modules that changed since the last one.
-RUN --mount=type=cache,target=/app/.next/cache npm run build
+# modules that changed since the last one. Its own id, one build at a time: every
+# app on the builder mounts this path, and a shared cache mixed their modules.
+RUN --mount=type=cache,id=innospace-bookings-next,target=/app/.next/cache,sharing=locked npm run build
 
 # ---- Runtime ----
 FROM node:22-alpine AS runner

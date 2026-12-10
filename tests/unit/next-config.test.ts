@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import nextConfig from "../../next.config.mjs";
 
@@ -44,5 +46,17 @@ describe("the standalone server bundle", () => {
     }
     expect(excluded.some((pattern) => pattern.includes("*/**/*"))).toBe(false);
     expect(excluded).not.toContain("node_modules/**");
+  });
+});
+
+// Fly's builder is one per organisation, and a cache mount with no id is keyed by its path alone.
+describe("Next's compiler cache in the image build", () => {
+  const dockerfile = readFileSync(join(process.cwd(), "Dockerfile"), "utf8");
+
+  it("is a mount of this app's own, held by one build at a time", () => {
+    expect(dockerfile).toContain(
+      "RUN --mount=type=cache,id=innospace-bookings-next,target=/app/.next/cache,sharing=locked npm run build",
+    );
+    expect(dockerfile.match(/target=\/app\/\.next\/cache/g)).toHaveLength(1);
   });
 });
