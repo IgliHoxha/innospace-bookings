@@ -160,6 +160,12 @@ function summaryHtml(rows: [string, string][]): string {
   return `<div style="margin:0 0 14px;padding:14px 16px;background:#f9fafb;border:1px solid #e5e7eb;border-radius:10px;color:${INK};font-size:14px;line-height:1.8">${rows.map(row).join("")}</div>`;
 }
 
+// Gmail's phone app darkens white text in dark mode and shifts a button's colour. The gradient is a
+// ground Gmail leaves alone, and the two blend layers (styled in HEAD, for Gmail only) turn the label white again.
+function filledButton(href: string, label: string, colour: string): string {
+  return `<a href="${escapeHtml(href)}" style="display:inline-block;background:${colour};background-image:linear-gradient(${colour},${colour});color:#ffffff;text-decoration:none;border-radius:8px;font-weight:600;font-size:13px"><span class="gmail-blend-screen" style="display:block;border-radius:8px"><span class="gmail-blend-difference" style="display:block;padding:11px 19px;border-radius:8px">${escapeHtml(label)}</span></span></a>`;
+}
+
 // One closing section: a rule, a filled button, a line of fine print. Apart from the body, which the owner may have rewritten.
 function actionBlock(
   href: string,
@@ -169,7 +175,7 @@ function actionBlock(
 ): string {
   return `
     <div style="margin:26px 0 0;padding:18px 0 0;border-top:1px solid ${DIVIDER}">
-      <a href="${escapeHtml(href)}" style="display:inline-block;background:${colour};border:1px solid ${colour};color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:8px;font-weight:600;font-size:13px">${escapeHtml(label)}</a>
+      ${filledButton(href, label, colour)}
       <p style="margin:10px 0 0;color:${MUTED};font-size:12px">${escapeHtml(note)}</p>
     </div>`;
 }
@@ -220,6 +226,10 @@ function preheaderHtml(text: string): string {
   return `<div style="display:none;font-size:0;line-height:0;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all">${escapeHtml(text)}${PREHEADER_PAD}</div>`;
 }
 
+// Only Gmail puts a <u> before the body, so no other app gets the black grounds these layers blend away.
+// Gmail reads a style block from the head alone, which is why the email is a whole document.
+const HEAD = `<head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><style>u + .body .gmail-blend-screen{background:#000;mix-blend-mode:screen}u + .body .gmail-blend-difference{background:#000;mix-blend-mode:difference}</style></head>`;
+
 function shell(opts: {
   accent: string;
   heading: string;
@@ -229,7 +239,10 @@ function shell(opts: {
 }): string {
   const { accent, heading, bodyHtml, contact, preheader } = opts;
   // No border under the header: the accent rule closes it. The rule zeroes its type, or line-height fattens its 2px.
-  return `
+  return `<!DOCTYPE html>
+<html lang="en">
+${HEAD}
+<body class="body">
   ${preheaderHtml(preheader)}
   <div style="background:#f4f6f8;padding:28px 12px;font-family:${FONT_STACK}">
     <div style="max-width:560px;margin:0 auto;background:#fff;border-radius:14px;overflow:hidden;border:1px solid #e5e7eb">
@@ -246,7 +259,9 @@ function shell(opts: {
         <span>${escapeHtml(contact.org)}</span>
       </div>
     </div>
-  </div>`;
+  </div>
+</body>
+</html>`;
 }
 
 // What the inbox shows as the sender, in place of the bare address.
