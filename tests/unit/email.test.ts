@@ -410,7 +410,7 @@ describe("escaping the env-supplied copy", () => {
     const html = await sentHtml();
     expect(html).toContain('alt="Smith &amp; Sons &lt;&quot;Tirana&quot;&gt;"');
     expect(html).toContain(
-      'color:#000000">Smith &amp; Sons &lt;&quot;Tirana&quot;&gt;</span>\n        <span',
+      "<span>Smith &amp; Sons &lt;&quot;Tirana&quot;&gt;</span>",
     );
     expect(html).not.toContain("Smith & Sons");
   });
@@ -981,37 +981,57 @@ describe("the bottom of a confirmation", () => {
 });
 
 describe("the footer", () => {
-  it("names the organisation in ink over the pill, each a line of its own as written", async () => {
-    expect(await sentHtml()).toMatch(
-      /<span class="footer-name" style="display:block;color:#000000">Test Org<\/span>\s*<span class="footer-credit" style="display:block;line-height:0"><a href="https:\/\/stackrover\.tech"/,
-    );
-  });
-
-  // Gmail strips every flex property; an inline float put a phone's two lines on opposite edges.
-  it("writes no flex and no float into the footer itself", async () => {
-    const footer = (await sentHtml()).split("background:#fafafa")[1];
-    expect(footer).not.toContain("flex");
-    expect(footer).not.toContain("justify");
-    expect(footer).not.toContain("float:");
-  });
-
-  it("floats the name left and the pill right only on a screen wider than a phone", async () => {
+  it("is the hub's grey strip: the name in muted grey beside the credit floated right", async () => {
     const html = await sentHtml();
     expect(html).toContain(
-      "<style>@media screen and (min-width:481px){.footer-name{float:left}.footer-credit{float:right}}</style>",
+      '<div style="padding:14px 16px;background:#fafafa;border-top:1px solid #eee;color:#767676;font-size:12px;line-height:26px;overflow:hidden">',
     );
-    expect(html.match(/<style>/g)).toHaveLength(1);
+    const footer = html.slice(html.lastIndexOf("background:#fafafa"));
+    expect(footer).toMatch(
+      /<a href="https:\/\/stackrover\.tech" style="float:right;/,
+    );
+    expect(footer).toContain("<span>Test Org</span>");
   });
 
-  // Gmail reads a style block from the head alone and drops one found in the body.
-  it("is a whole document with that rule in its head", async () => {
+  // The name wraps beside the pill before it drops under it, whatever size Gmail's app draws the text at.
+  it("puts the credit first and keeps its words whole", async () => {
     const html = await sentHtml();
-    expect(html.startsWith("<!doctype html>")).toBe(true);
-    expect(html.trimEnd().endsWith("</html>")).toBe(true);
-    const head = html.slice(html.indexOf("<head>"), html.indexOf("</head>"));
-    expect(head).toContain("<style>");
-    expect(html.indexOf("</head>")).toBeLessThan(html.indexOf("<body>"));
-    expect(html.slice(html.indexOf("<body>"))).not.toContain("<style");
+    const footer = html.slice(html.lastIndexOf("background:#fafafa"));
+    expect(footer.indexOf("Created by")).toBeLessThan(
+      footer.indexOf("<span>Test Org</span>"),
+    );
+    expect(footer).toContain("white-space:nowrap;border-radius");
+  });
+
+  // Gmail strips every flex property and would not spread justified blocks.
+  it("is laid out by that one float alone", async () => {
+    const html = await sentHtml();
+    const footer = html.slice(html.lastIndexOf("background:#fafafa"));
+    expect(footer).not.toContain("flex");
+    expect(footer).not.toContain("justify");
+    expect(footer.match(/float:/g)).toHaveLength(1);
+    expect(html).not.toContain("<style");
+    expect(html).not.toContain("<head");
+  });
+
+  // Dark mode keeps a tint's hue, so a plum-tinted grey comes back purple.
+  it("draws the footer in neutral greys alone", async () => {
+    const html = await sentHtml();
+    const footer = html.slice(html.lastIndexOf("background:#fafafa"));
+    const colours = footer.match(/#[0-9a-f]{6}\b/gi) ?? [];
+    expect(colours.length).toBeGreaterThan(0);
+    for (const hex of colours) {
+      const [r, g, b] = [1, 3, 5].map((i) => hex.slice(i, i + 2).toLowerCase());
+      expect([g, b], hex).toEqual([r, r]);
+    }
+  });
+
+  it("credits Stack Rover with its mark at 18px and its name in bold", async () => {
+    const html = await sentHtml();
+    expect(html).toContain(
+      '<img src="https://booking.innospacetirana.com/stackrover-mark.png?v=1" alt="" width="18" height="18"',
+    );
+    expect(html).toContain("Created by <strong>stackrover.tech</strong></a>");
   });
 
   it("carries no website link", async () => {
@@ -1022,19 +1042,10 @@ describe("the footer", () => {
     expect(footer.match(/<a /g)).toHaveLength(1);
   });
 
-  it("credits the builder in a pill that keeps its own height", async () => {
-    const html = await sentHtml();
-    expect(html).toContain(
-      '<span class="footer-credit" style="display:block;line-height:0"><a href="https://stackrover.tech"',
-    );
-    expect(html).toContain("Created by <span");
-    expect(html).toContain(">stackrover.tech</span>");
-  });
-
   // Most mail apps will not draw an SVG image, so the mark is a PNG.
   it("draws the builder's mark from a versioned PNG this app serves", async () => {
     expect(await sentHtml()).toContain(
-      '<img src="https://booking.innospacetirana.com/stackrover-mark.png?v=1" alt="" width="22" height="22"',
+      '<img src="https://booking.innospacetirana.com/stackrover-mark.png?v=1"',
     );
     const png = readFileSync(
       join(process.cwd(), "public", "stackrover-mark.png"),
@@ -1049,9 +1060,10 @@ describe("the footer", () => {
     await email.sendReviewRequestEmail({ ...BOOKING, status: "confirmed" });
     for (const call of [0, 1, 2]) {
       expect(htmlOf(call)).toContain("stackrover-mark.png?v=1");
-      expect(htmlOf(call)).toContain("line-height:32px;overflow:hidden");
-      expect(htmlOf(call)).toContain("(min-width:481px){.footer-name{");
-      expect(htmlOf(call)).toContain('class="footer-credit"');
+      expect(htmlOf(call)).toContain(
+        '<div style="padding:14px 16px;background:#fafafa;border-top:1px solid #eee;color:#767676;font-size:12px;line-height:26px;overflow:hidden">',
+      );
+      expect(htmlOf(call)).toContain("<span>Test Org</span>");
     }
   });
 });

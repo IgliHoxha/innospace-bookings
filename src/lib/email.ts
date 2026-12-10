@@ -49,7 +49,7 @@ const RED = "#b91c1c";
 const GREY = "#6b7280";
 const AMBER_BG = "#fef3c7";
 const AMBER_INK = "#92400e";
-// Fine print under a button: darker than the footer's grey, as 12px copy needs the contrast.
+// Fine print under a button and the footer's name: a neutral grey with the contrast 12px copy needs.
 const MUTED = "#767676";
 const DIVIDER = "#eee";
 
@@ -71,9 +71,9 @@ function creditMarkUrl(): string {
   return `${appBaseUrl()}/stackrover-mark.png?v=${CREDIT_MARK_VERSION}`;
 }
 
-// The website footer's "Created by" pill.
+// The hub's "Created by" pill: floated right and small enough to share a phone's line with the name.
 function creditPill(): string {
-  return `<a href="${CREDIT_URL}" style="display:inline-block;padding:4px 12px 4px 4px;border-radius:9999px;background:#f6f5f6;border:1px solid #e2dfe2;color:${INK};text-decoration:none;font-size:12px;line-height:22px;white-space:nowrap"><img src="${escapeHtml(creditMarkUrl())}" alt="" width="22" height="22" style="width:22px;height:22px;vertical-align:middle;border:0;margin-right:8px" /><span style="vertical-align:middle">Created by <span style="font-size:13px;font-weight:700;color:${INK}">stackrover.tech</span></span></a>`;
+  return `<a href="${CREDIT_URL}" style="float:right;display:inline-block;margin-left:8px;padding:3px 10px 3px 5px;font-size:11px;line-height:18px;white-space:nowrap;border-radius:999px;background:#f2f2f2;border:1px solid #e0e0e0;color:${INK};text-decoration:none"><img src="${escapeHtml(creditMarkUrl())}" alt="" width="18" height="18" style="width:18px;height:18px;vertical-align:middle;border:0;margin-right:6px" />Created by <strong>stackrover.tech</strong></a>`;
 }
 
 // 329x308 artwork at 32px tall. Clients that ignore CSS need the width attribute or reserve the full size.
@@ -220,13 +220,6 @@ function preheaderHtml(text: string): string {
   return `<div style="display:none;font-size:0;line-height:0;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all">${escapeHtml(text)}${PREHEADER_PAD}</div>`;
 }
 
-// From this width the footer's two halves share a line: no phone is this wide, and Gmail's card always is.
-const FOOTER_WIDE_PX = 481;
-
-// Gmail honours a style block only from the head and strips every flex property, so the footer is
-// stacked as written and this one rule floats its halves apart where both fit.
-const HEAD = `<head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><style>@media screen and (min-width:${FOOTER_WIDE_PX}px){.footer-name{float:left}.footer-credit{float:right}}</style></head>`;
-
 function shell(opts: {
   accent: string;
   heading: string;
@@ -236,10 +229,7 @@ function shell(opts: {
 }): string {
   const { accent, heading, bodyHtml, contact, preheader } = opts;
   // No border under the header: the accent rule closes it. The rule zeroes its type, or line-height fattens its 2px.
-  return `<!doctype html>
-<html lang="en">
-${HEAD}
-<body>
+  return `
   ${preheaderHtml(preheader)}
   <div style="background:#f4f6f8;padding:28px 12px;font-family:${FONT_STACK}">
     <div style="max-width:560px;margin:0 auto;background:#fff;border-radius:14px;overflow:hidden;border:1px solid #e5e7eb">
@@ -251,14 +241,12 @@ ${HEAD}
         <h1 style="margin:0 0 16px;color:${accent};font-size:22px">${heading}</h1>
         ${bodyHtml}
       </div>
-      <div style="padding:14px 28px;background:#fafafa;border-top:1px solid ${DIVIDER};color:#a59ba5;font-size:12px;line-height:32px;overflow:hidden">
-        <span class="footer-name" style="display:block;color:${INK}">${escapeHtml(contact.org)}</span>
-        <span class="footer-credit" style="display:block;line-height:0">${creditPill()}</span>
+      <div style="padding:14px 16px;background:#fafafa;border-top:1px solid ${DIVIDER};color:${MUTED};font-size:12px;line-height:26px;overflow:hidden">
+        ${creditPill()}
+        <span>${escapeHtml(contact.org)}</span>
       </div>
     </div>
-  </div>
-</body>
-</html>`;
+  </div>`;
 }
 
 // What the inbox shows as the sender, in place of the bare address.
