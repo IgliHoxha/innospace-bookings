@@ -188,8 +188,8 @@ Both are added by the mailer after the body, so they are there whether the body
 is the template or your edit from the dashboard (the editor shows the text only),
 and both are left off once the booked dates have passed. The received email has
 the cancel section alone; the cancellation email has neither. The footer names the
-organisation and its website and carries the "Created by stackrover.tech" pill,
-whose mark is `public/stackrover-mark.png`.
+organisation and carries the "Created by stackrover.tech" pill, whose mark is
+`public/stackrover-mark.png`.
 
 ### Automatic review request
 

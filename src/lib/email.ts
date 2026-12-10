@@ -228,9 +228,7 @@ function shell(opts: {
   preheader: string;
 }): string {
   const { accent, heading, bodyHtml, contact, preheader } = opts;
-  // Footer website link; visible text drops the scheme and any trailing slash.
-  const website = contact.url.replace(/^https?:\/\//, "").replace(/\/$/, "");
-  // The footer's name and link stay one piece, so a narrow screen drops them under the pill whole.
+  // The footer's name stays one piece, so a narrow screen drops it under the pill whole.
   // No border under the header: the accent rule closes it. The rule zeroes its type, or line-height fattens its 2px.
   return `
   ${preheaderHtml(preheader)}
@@ -246,7 +244,7 @@ function shell(opts: {
       </div>
       <div style="padding:14px 28px;background:#fafafa;border-top:1px solid ${DIVIDER};color:#a59ba5;font-size:12px;line-height:32px;overflow:hidden">
         <span style="float:right">${creditPill()}</span>
-        <span style="display:inline-block;white-space:nowrap"><span style="color:${INK}">${escapeHtml(contact.org)}</span> · <a href="${escapeHtml(contact.url)}" style="color:${BRAND};text-decoration:none">${escapeHtml(website)}</a></span>
+        <span style="display:inline-block;white-space:nowrap;color:${INK}">${escapeHtml(contact.org)}</span>
       </div>
     </div>
   </div>`;

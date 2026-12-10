@@ -410,22 +410,18 @@ describe("escaping the env-supplied copy", () => {
     const html = await sentHtml();
     expect(html).toContain('alt="Smith &amp; Sons &lt;&quot;Tirana&quot;&gt;"');
     expect(html).toContain(
-      "Smith &amp; Sons &lt;&quot;Tirana&quot;&gt;</span> · <a",
+      "Smith &amp; Sons &lt;&quot;Tirana&quot;&gt;</span>\n      </div>",
     );
     expect(html).not.toContain("Smith & Sons");
   });
 
   // A quote in the URL would end the href and let the rest become attributes.
-  it("escapes the website URL in both the href and the visible text", async () => {
+  it("never lets the website URL close an attribute", async () => {
     vi.stubEnv(
       "BUSINESS_WEBSITE_URL",
       'https://x.test/?a=1&b=2"onclick="evil()',
     );
-    const html = await sentHtml();
-    expect(html).toContain(
-      'href="https://x.test/?a=1&amp;b=2&quot;onclick=&quot;evil()"',
-    );
-    expect(html).not.toContain('"onclick="evil()');
+    expect(await sentHtml()).not.toContain('"onclick="evil()');
   });
 
   it("escapes the logo src, which carries the base URL from env", async () => {
@@ -985,17 +981,19 @@ describe("the bottom of a confirmation", () => {
 });
 
 describe("the footer", () => {
-  it("names the organisation in ink beside its website", async () => {
-    const html = await sentHtml();
-    expect(html).toContain('<span style="color:#000000">Test Org</span> · <a');
-    expect(html).toContain(">innospacetirana.com</a>");
+  // Wrapped word by word around the floated pill, a phone would show "Innospace / Tirana".
+  it("names the organisation in ink, in one piece that cannot break", async () => {
+    expect(await sentHtml()).toContain(
+      '<span style="display:inline-block;white-space:nowrap;color:#000000">Test Org</span>',
+    );
   });
 
-  // Wrapped word by word around the floated pill, a phone showed "Innospace / Tirana · / link".
-  it("keeps the name and link in one piece that cannot break", async () => {
-    expect(await sentHtml()).toContain(
-      '<span style="display:inline-block;white-space:nowrap"><span style="color:#000000">Test Org</span>',
-    );
+  it("carries no website link", async () => {
+    vi.stubEnv("BUSINESS_WEBSITE_URL", "https://site.example.test/");
+    const footer = (await sentHtml()).split("background:#fafafa")[1];
+    expect(footer).not.toContain("site.example.test");
+    expect(footer).not.toContain(" · ");
+    expect(footer.match(/<a /g)).toHaveLength(1);
   });
 
   it("credits the builder in a pill on the right", async () => {
