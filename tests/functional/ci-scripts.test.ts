@@ -604,7 +604,14 @@ exit "\${CODE:-0}"`;
 describe("the checks of a change", () => {
   const BINARY =
     "node_modules/better-sqlite3/build/Release/better_sqlite3.node";
-  const ALL = ["format:check", "lint", "typecheck", "typecheck:tests", "test"];
+  const ALL = [
+    "format:check",
+    "lint",
+    "typegen",
+    "typecheck",
+    "typecheck:tests",
+    "test",
+  ];
   /** Runs the checks as the pipeline does, through the sandbox, with the modules as an install left them. */
   const checks = (env: Env = {}, fetched = true): Run => {
     const binary = path.join(dir, "workspace", BINARY);
@@ -620,7 +627,7 @@ describe("the checks of a change", () => {
       .filter(([verb]) => verb === "run")
       .map(([, name]) => name);
 
-  it("are all five unless an answer says plainly that one is not needed", () => {
+  it("are all of them unless an answer says plainly that one is not needed", () => {
     const answers: Env[] = [
       {},
       { CODE: "true", APP: "true" },
@@ -640,10 +647,16 @@ describe("the checks of a change", () => {
     ]);
   });
 
-  it("leave out the app's typecheck alone for a change to the tests", () => {
+  it("leave out the app's typecheck and the routes' types alone for a change to the tests", () => {
     expect(ran(checks({ CODE: "true", APP: "false" }))).toEqual(
-      ALL.filter((name) => name !== "typecheck"),
+      ALL.filter((name) => name !== "typecheck" && name !== "typegen"),
     );
+  });
+
+  // The image build no longer checks the routes' types, so the typecheck must find them written.
+  it("write the routes' types right before the typecheck that reads them", () => {
+    const names = ran(checks());
+    expect(names.indexOf("typegen")).toBe(names.indexOf("typecheck") - 1);
   });
 
   it("stop at the first that fails, and fail the step", () => {
@@ -761,6 +774,8 @@ describe("the image build", () => {
         `sha-${SHA}`,
         "--config",
         "fly.toml.example",
+        "--build-arg",
+        "SKIP_BUILD_CHECKS=1",
       ],
     ]);
     expect(called(done, "sleep")).toEqual([]);

@@ -19,10 +19,15 @@ ENV NEXT_TELEMETRY_DISABLED=1
 ENV NPM_CONFIG_UPDATE_NOTIFIER=false
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
+# The pipeline passes 1, having linted and type-checked the commit itself, and
+# next.config.mjs then skips both. A build by hand passes nothing and checks.
+ARG SKIP_BUILD_CHECKS=0
 # Next's compiler cache outlives the layer too, so a build recompiles only the
 # modules that changed since the last one. Its own id, one build at a time: every
 # app on the builder mounts this path, and a shared cache mixed their modules.
-RUN --mount=type=cache,id=innospace-bookings-next,target=/app/.next/cache,sharing=locked npm run build
+RUN --mount=type=cache,id=innospace-bookings-next,target=/app/.next/cache,sharing=locked npm run build \
+    # The traced modules move out beside the bundle, so the runner copies them as a layer of their own.
+    && mv .next/standalone/node_modules /app/runtime-modules
 
 # ---- Runtime ----
 FROM node:22-alpine AS runner
@@ -41,10 +46,14 @@ RUN mkdir -p /app/data && chown -R node:node /app
 # The standalone output is the whole server: Next traces better-sqlite3 into it
 # (its JS, the compiled .node binary and the two modules that locate it), so
 # nothing more is copied from node_modules.
+# What a commit seldom changes goes first, each a layer of its own: the traced
+# modules are most of the bundle, and a release then pushes and pulls only the
+# two small layers after them.
+COPY --chown=node:node --chmod=755 docker-entrypoint.sh /app/docker-entrypoint.sh
+COPY --from=builder --chown=node:node /app/public ./public
+COPY --from=builder --chown=node:node /app/runtime-modules ./node_modules
 COPY --from=builder --chown=node:node /app/.next/standalone ./
 COPY --from=builder --chown=node:node /app/.next/static ./.next/static
-COPY --from=builder --chown=node:node /app/public ./public
-COPY --chown=node:node --chmod=755 docker-entrypoint.sh /app/docker-entrypoint.sh
 
 # Starts as root so the entrypoint can chown a freshly mounted volume, then it
 # drops to the unprivileged "node" user before running the server.

@@ -10,6 +10,10 @@ needed() { [ "${1:-}" != false ]; }
 
 npm run format:check
 if needed "${CODE:-}"; then npm run lint; fi
-if needed "${APP:-}"; then npm run typecheck; fi
+# The routes' types are written first: the image build no longer checks them, and tsc reads them here.
+if needed "${APP:-}"; then
+  npm run typegen
+  npm run typecheck
+fi
 if needed "${CODE:-}"; then npm run typecheck:tests; fi
 npm run test

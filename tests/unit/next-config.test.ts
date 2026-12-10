@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import nextConfig from "../../next.config.mjs";
 
 // The image is only Next's standalone output, so what the config traces into it decides whether the server starts.
@@ -58,5 +58,74 @@ describe("Next's compiler cache in the image build", () => {
       "RUN --mount=type=cache,id=innospace-bookings-next,target=/app/.next/cache,sharing=locked npm run build",
     );
     expect(dockerfile.match(/target=\/app\/\.next\/cache/g)).toHaveLength(1);
+  });
+});
+
+// The checks lint and type-check every commit, and no image is released unless they passed.
+describe("the build's own lint and type pass", () => {
+  const dockerfile = readFileSync(join(process.cwd(), "Dockerfile"), "utf8");
+  const config = async (flag?: string) => {
+    vi.resetModules();
+    if (flag !== undefined) vi.stubEnv("SKIP_BUILD_CHECKS", flag);
+    return (await import("../../next.config.mjs")).default;
+  };
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+
+  it("runs in a build nobody asked to skip it in, so one by hand is still checked", async () => {
+    for (const flag of [undefined, "", "0", "true", "yes"]) {
+      const built = await config(flag);
+      expect(built.typescript, String(flag)).toEqual({
+        ignoreBuildErrors: false,
+      });
+      expect(built.eslint, String(flag)).toEqual({ ignoreDuringBuilds: false });
+    }
+    expect(nextConfig.typescript?.ignoreBuildErrors).toBe(false);
+  });
+
+  it("is skipped only on a plain 1, which the pipeline's build passes", async () => {
+    const built = await config("1");
+    expect(built.typescript).toEqual({ ignoreBuildErrors: true });
+    expect(built.eslint).toEqual({ ignoreDuringBuilds: true });
+  });
+
+  it("reaches the build as an argument that is off unless given", () => {
+    const arg = dockerfile.indexOf("\nARG SKIP_BUILD_CHECKS=0\n");
+    expect(arg).toBeGreaterThan(dockerfile.indexOf("AS builder"));
+    expect(arg).toBeLessThan(dockerfile.indexOf("npm run build"));
+    expect(dockerfile).not.toMatch(/SKIP_BUILD_CHECKS=1/);
+  });
+});
+
+// A layer after a changed one is built, pushed and pulled again whatever it holds.
+describe("the layers a release moves", () => {
+  const dockerfile = readFileSync(join(process.cwd(), "Dockerfile"), "utf8");
+  const runner = dockerfile.slice(dockerfile.indexOf("AS runner"));
+
+  it("takes the traced modules out of the bundle, in the step that builds it", () => {
+    expect(dockerfile).toMatch(
+      /npm run build \\\n {4}#[^\n]+\n {4}&& mv \.next\/standalone\/node_modules \/app\/runtime-modules\n/,
+    );
+  });
+
+  it("copies what a commit seldom changes first, the modules before the app's own code", () => {
+    const copied = [...runner.matchAll(/^COPY (?:--\S+ )*(\S+) (\S+)$/gm)].map(
+      (m) => `${m[1]} ${m[2]}`,
+    );
+    expect(copied).toEqual([
+      "docker-entrypoint.sh /app/docker-entrypoint.sh",
+      "/app/public ./public",
+      "/app/runtime-modules ./node_modules",
+      "/app/.next/standalone ./",
+      "/app/.next/static ./.next/static",
+    ]);
+  });
+
+  it("builds nothing between those copies, which would be built again with the app", () => {
+    const from = runner.indexOf("COPY ");
+    expect(runner.slice(from)).not.toMatch(/^RUN /m);
   });
 });

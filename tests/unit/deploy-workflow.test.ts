@@ -290,7 +290,14 @@ describe("what a push runs", () => {
       ),
     );
     expect(checks).toMatch(
-      /\nnpm run format:check\nif needed "\$\{CODE:-\}"; then npm run lint; fi\nif needed "\$\{APP:-\}"; then npm run typecheck; fi\nif needed "\$\{CODE:-\}"; then npm run typecheck:tests; fi\nnpm run test\n$/,
+      /\nnpm run format:check\nif needed "\$\{CODE:-\}"; then npm run lint; fi\n# [^\n]+\nif needed "\$\{APP:-\}"; then\n {2}npm run typegen\n {2}npm run typecheck\nfi\nif needed "\$\{CODE:-\}"; then npm run typecheck:tests; fi\nnpm run test\n$/,
+    );
+    // The image build skips its own type pass, so the routes' types are written and read here.
+    expect(
+      JSON.parse(readFileSync("package.json", "utf8")).scripts.typegen,
+    ).toBe("next typegen");
+    expect(step("build-image")).toContain(
+      '--config fly.toml.example --build-arg SKIP_BUILD_CHECKS=1 2>&1 | tee "$log" && exit 0',
     );
     // Only a plain "false" skips one, so an answer that went missing still runs it.
     expect(checks).toContain('needed() { [ "${1:-}" != false ]; }');

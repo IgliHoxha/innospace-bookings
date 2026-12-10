@@ -54,6 +54,7 @@ for (const key of [
   "BUSINESS_NID",
   "BUSINESS_REVIEW_URL",
   "REVIEW_AUTO_EMAIL",
+  "SKIP_BUILD_CHECKS",
 ]) {
   delete process.env[key];
 }

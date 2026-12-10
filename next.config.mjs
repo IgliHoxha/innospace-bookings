@@ -1,6 +1,11 @@
+// Set only by the pipeline's image build: its release waits for the same lint and types in the checks.
+const checkedInCi = process.env.SKIP_BUILD_CHECKS === "1";
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
+  typescript: { ignoreBuildErrors: checkedInCi },
+  eslint: { ignoreDuringBuilds: checkedInCi },
   // Self-contained server bundle for a small Docker image.
   output: "standalone",
   // Don't bundle the native sqlite module: keep it external so its .node binary loads.
