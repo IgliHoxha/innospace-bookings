@@ -71,7 +71,7 @@ function creditMarkUrl(): string {
   return `${appBaseUrl()}/stackrover-mark.png?v=${CREDIT_MARK_VERSION}`;
 }
 
-// The website footer's "Created by" pill, floated right since the email holds no table.
+// The website footer's "Created by" pill.
 function creditPill(): string {
   return `<a href="${CREDIT_URL}" style="display:inline-block;padding:4px 12px 4px 4px;border-radius:9999px;background:#f6f5f6;border:1px solid #e2dfe2;color:${INK};text-decoration:none;font-size:12px;line-height:22px;white-space:nowrap"><img src="${escapeHtml(creditMarkUrl())}" alt="" width="22" height="22" style="width:22px;height:22px;vertical-align:middle;border:0;margin-right:8px" /><span style="vertical-align:middle">Created by <span style="font-size:13px;font-weight:700;color:${INK}">stackrover.tech</span></span></a>`;
 }
@@ -228,7 +228,8 @@ function shell(opts: {
   preheader: string;
 }): string {
   const { accent, heading, bodyHtml, contact, preheader } = opts;
-  // The footer's name stays one piece, so a narrow screen drops it under the pill whole.
+  // The footer is a wrapping flex row: name left and pill right, or stacked on the left edge where both do not fit.
+  // Without flex (Gmail's app on a non-Google account) the two inline-blocks wrap the same way.
   // No border under the header: the accent rule closes it. The rule zeroes its type, or line-height fattens its 2px.
   return `
   ${preheaderHtml(preheader)}
@@ -242,9 +243,9 @@ function shell(opts: {
         <h1 style="margin:0 0 16px;color:${accent};font-size:22px">${heading}</h1>
         ${bodyHtml}
       </div>
-      <div style="padding:14px 28px;background:#fafafa;border-top:1px solid ${DIVIDER};color:#a59ba5;font-size:12px;line-height:32px;overflow:hidden">
-        <span style="float:right">${creditPill()}</span>
-        <span style="display:inline-block;white-space:nowrap;color:${INK}">${escapeHtml(contact.org)}</span>
+      <div style="padding:14px 28px;background:#fafafa;border-top:1px solid ${DIVIDER};color:#a59ba5;font-size:12px;line-height:32px;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center">
+        <span style="display:inline-block;vertical-align:middle;margin-right:12px;white-space:nowrap;color:${INK}">${escapeHtml(contact.org)}</span>
+        <span style="display:inline-block;vertical-align:middle;line-height:0">${creditPill()}</span>
       </div>
     </div>
   </div>`;

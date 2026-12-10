@@ -410,7 +410,7 @@ describe("escaping the env-supplied copy", () => {
     const html = await sentHtml();
     expect(html).toContain('alt="Smith &amp; Sons &lt;&quot;Tirana&quot;&gt;"');
     expect(html).toContain(
-      "Smith &amp; Sons &lt;&quot;Tirana&quot;&gt;</span>\n      </div>",
+      'color:#000000">Smith &amp; Sons &lt;&quot;Tirana&quot;&gt;</span>\n        <span',
     );
     expect(html).not.toContain("Smith & Sons");
   });
@@ -981,10 +981,27 @@ describe("the bottom of a confirmation", () => {
 });
 
 describe("the footer", () => {
-  // Wrapped word by word around the floated pill, a phone would show "Innospace / Tirana".
+  // Broken word by word, a phone would show "Innospace / Tirana".
   it("names the organisation in ink, in one piece that cannot break", async () => {
     expect(await sentHtml()).toContain(
-      '<span style="display:inline-block;white-space:nowrap;color:#000000">Test Org</span>',
+      '<span style="display:inline-block;vertical-align:middle;margin-right:12px;white-space:nowrap;color:#000000">Test Org</span>',
+    );
+  });
+
+  // A floated pill left the name under it on the opposite edge of a phone.
+  it("is a wrapping row with no float, so a phone stacks both on the left edge", async () => {
+    const footer = (await sentHtml()).split("background:#fafafa")[1];
+    expect(footer.split('">')[0]).toContain(
+      "display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center",
+    );
+    expect(footer).not.toContain("float:");
+  });
+
+  it("puts the name before the pill, so the name is on top when they stack", async () => {
+    const footer = (await sentHtml()).split("background:#fafafa")[1];
+    expect(footer.indexOf("Test Org")).toBeGreaterThan(-1);
+    expect(footer.indexOf("Test Org")).toBeLessThan(
+      footer.indexOf("stackrover.tech"),
     );
   });
 
@@ -996,10 +1013,10 @@ describe("the footer", () => {
     expect(footer.match(/<a /g)).toHaveLength(1);
   });
 
-  it("credits the builder in a pill on the right", async () => {
+  it("credits the builder in a pill that keeps its own height", async () => {
     const html = await sentHtml();
-    expect(html).toMatch(
-      /<span style="float:right"><a href="https:\/\/stackrover\.tech"/,
+    expect(html).toContain(
+      '<span style="display:inline-block;vertical-align:middle;line-height:0"><a href="https://stackrover.tech"',
     );
     expect(html).toContain("Created by <span");
     expect(html).toContain(">stackrover.tech</span>");
@@ -1023,7 +1040,7 @@ describe("the footer", () => {
     await email.sendReviewRequestEmail({ ...BOOKING, status: "confirmed" });
     for (const call of [0, 1, 2]) {
       expect(htmlOf(call)).toContain("stackrover-mark.png?v=1");
-      expect(htmlOf(call)).toContain("line-height:32px;overflow:hidden");
+      expect(htmlOf(call)).toContain("line-height:32px;display:flex");
     }
   });
 });
