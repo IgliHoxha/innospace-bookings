@@ -163,7 +163,7 @@ function summaryHtml(rows: [string, string][]): string {
 // Gmail's phone app darkens white text in dark mode and shifts a button's colour. The gradient is a
 // ground Gmail leaves alone, and the two blend layers (styled in HEAD, for Gmail only) turn the label white again.
 function filledButton(href: string, label: string, colour: string): string {
-  return `<a href="${escapeHtml(href)}" style="display:inline-block;background:${colour};background-image:linear-gradient(${colour},${colour});color:#ffffff;text-decoration:none;border-radius:8px;font-weight:600;font-size:13px"><span class="gmail-blend-screen" style="display:block;border-radius:8px"><span class="gmail-blend-difference" style="display:block;padding:11px 19px;border-radius:8px">${escapeHtml(label)}</span></span></a>`;
+  return `<a href="${escapeHtml(href)}" style="display:inline-block;background:${colour};background-image:linear-gradient(${colour},${colour});color:#ffffff;text-decoration:none;border-radius:8px;font-weight:600;font-size:13px"><span class="gmail-blend-screen" style="display:block"><span class="gmail-blend-difference" style="display:block;padding:11px 19px">${escapeHtml(label)}</span></span></a>`;
 }
 
 // One closing section: a rule, a filled button, a line of fine print. Apart from the body, which the owner may have rewritten.
