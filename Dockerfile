@@ -19,8 +19,8 @@ ENV NEXT_TELEMETRY_DISABLED=1
 ENV NPM_CONFIG_UPDATE_NOTIFIER=false
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
-# The pipeline passes 1, having linted and type-checked the commit itself, and
-# next.config.mjs then skips both. A build by hand passes nothing and checks.
+# The pipeline passes 1, having linted the commit itself, and next.config.mjs then
+# skips the build's lint alone. A build by hand passes nothing and lints too.
 ARG SKIP_BUILD_CHECKS=0
 # Next's compiler cache outlives the layer too, so a build recompiles only the
 # modules that changed since the last one. Its own id, one build at a time: every
