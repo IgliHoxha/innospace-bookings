@@ -28,6 +28,9 @@ const BOOKING: Booking = {
 
 const htmlOf = (call: number = 0) => send.mock.calls[call][0].html as string;
 
+// The baseline EMAIL_FROM is a bare address, so the app's name goes in front.
+const SENDER = "Innospace Tirana Booking <onboarding@resend.dev>";
+
 async function sentHtml(): Promise<string> {
   await email.sendCustomerStatusEmail(BOOKING, "confirmed");
   return htmlOf();
@@ -37,9 +40,13 @@ beforeEach(async () => {
   vi.resetModules();
   vi.stubEnv("RESEND_API_KEY", "re_test");
   email = await import("@/lib/email");
+  // Two weeks before BOOKING's day, so its calendar and cancel sections are due.
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-06-15T08:00:00Z"));
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllEnvs();
 });
 
@@ -402,7 +409,9 @@ describe("escaping the env-supplied copy", () => {
     vi.stubEnv("BUSINESS_NAME", 'Smith & Sons <"Tirana">');
     const html = await sentHtml();
     expect(html).toContain('alt="Smith &amp; Sons &lt;&quot;Tirana&quot;&gt;"');
-    expect(html).toContain("Smith &amp; Sons &lt;&quot;Tirana&quot;&gt; · <a");
+    expect(html).toContain(
+      "Smith &amp; Sons &lt;&quot;Tirana&quot;&gt;</span> · <a",
+    );
     expect(html).not.toContain("Smith & Sons");
   });
 
@@ -428,7 +437,9 @@ describe("escaping the env-supplied copy", () => {
 
   it("leaves ordinary copy untouched", async () => {
     vi.stubEnv("BUSINESS_NAME", "Innospace Tirana");
-    const html = await sentHtml();
+    // A cancellation: a confirmation's calendar link rightly holds "&amp;".
+    await email.sendCustomerStatusEmail(BOOKING, "cancelled");
+    const html = htmlOf();
     expect(html).toContain('alt="Innospace Tirana"');
     expect(html).not.toContain("&amp;");
   });
@@ -478,7 +489,7 @@ describe("the reply address", () => {
       send.mockClear();
       await email.sendCustomerStatusEmail(BOOKING, status);
       expect(sentReplyTo()).toBe("info@example.test");
-      expect(send.mock.calls[0][0].from).toBe("onboarding@resend.dev");
+      expect(send.mock.calls[0][0].from).toBe(SENDER);
     }
   });
 
@@ -528,7 +539,7 @@ describe("sendReviewRequestEmail", () => {
     expect(await email.sendReviewRequestEmail(VISITED)).toBe(true);
     expect(send).toHaveBeenCalledTimes(1);
     const mail = send.mock.calls[0][0];
-    expect(mail.from).toBe("onboarding@resend.dev");
+    expect(mail.from).toBe(SENDER);
     expect(mail.to).toEqual(["ada@example.com"]);
     expect(mail.subject).toBe("How was your time at Test Org?");
     expect(mail.html).toContain(`<a href="${REVIEW_URL}"`);
@@ -586,16 +597,87 @@ describe("sendReviewRequestEmail", () => {
   });
 });
 
-describe("sendBookingReceivedEmail", () => {
-  // The button's link: this app's cancel page, signed for this booking.
-  const CANCEL_LINK =
-    /<a href="(https:\/\/booking\.innospacetirana\.com\/cancel\/bk_1\?t=[A-Za-z0-9_-]{43})"/;
+// Without a name an inbox lists the email under the bare address.
+describe("the sender's name", () => {
+  const froms = () => send.mock.calls.map(([mail]) => mail.from as string);
 
+  async function sendEach(): Promise<void> {
+    vi.stubEnv("BUSINESS_REVIEW_URL", "https://g.page/r/fixture/review");
+    await email.sendBookingReceivedEmail(BOOKING);
+    await email.sendCustomerStatusEmail(BOOKING, "confirmed");
+    await email.sendCustomerStatusEmail(BOOKING, "cancelled");
+    await email.sendReviewRequestEmail({ ...BOOKING, status: "confirmed" });
+  }
+
+  it("goes in front of a bare EMAIL_FROM on every email", async () => {
+    vi.stubEnv("EMAIL_FROM", "bookings@example.test");
+    await sendEach();
+    expect(froms()).toEqual(
+      Array(4).fill("Innospace Tirana Booking <bookings@example.test>"),
+    );
+  });
+
+  it("leaves an EMAIL_FROM that names itself as it is", async () => {
+    vi.stubEnv("EMAIL_FROM", "Front Desk <bookings@example.test>");
+    await sendEach();
+    expect(froms()).toEqual(
+      Array(4).fill("Front Desk <bookings@example.test>"),
+    );
+  });
+
+  it("trims the address before naming it", async () => {
+    vi.stubEnv("EMAIL_FROM", "  bookings@example.test ");
+    await email.sendBookingReceivedEmail(BOOKING);
+    expect(froms()).toEqual([
+      "Innospace Tirana Booking <bookings@example.test>",
+    ]);
+  });
+
+  it("still refuses to send without an EMAIL_FROM", async () => {
+    vi.stubEnv("EMAIL_FROM", "");
+    await expect(email.sendBookingReceivedEmail(BOOKING)).rejects.toThrow(
+      "EMAIL_FROM",
+    );
+  });
+});
+
+describe("the WhatsApp line", () => {
+  it("opens the number in WhatsApp, and the phone line still dials it", async () => {
+    await email.sendCustomerStatusEmail(
+      BOOKING,
+      "confirmed",
+      "Phone: +355 69 219 2666\nWhatsApp: +355 69 219 2666",
+    );
+    const html = htmlOf();
+    expect(html).toContain(
+      'Phone: <a href="tel:+355692192666" style="color:#25bdad">+355 69 219 2666</a>',
+    );
+    expect(html).toContain(
+      'WhatsApp: <a href="https://wa.me/355692192666" style="color:#25bdad">+355 69 219 2666</a>',
+    );
+  });
+
+  it("closes the template's sign-off when a phone is configured", async () => {
+    vi.stubEnv("BUSINESS_PHONE", "+355 69 219 2666");
+    expect(await sentHtml()).toContain('href="https://wa.me/355692192666"');
+  });
+});
+
+// The cancel button's link: this app's cancel page, signed for this booking.
+const CANCEL_LINK =
+  /<a href="(https:\/\/booking\.innospacetirana\.com\/cancel\/bk_1\?t=[A-Za-z0-9_-]{43})"[^>]*>Cancel this booking<\/a>/;
+const CANCEL_NOTE =
+  "Only you have this link, and it stops working once the booking has passed.";
+const attachmentsOf = (call: number = 0) =>
+  send.mock.calls[call][0].attachments as
+    { filename: string; content: Buffer; contentType: string }[] | undefined;
+
+describe("sendBookingReceivedEmail", () => {
   it("tells the guest their request arrived and is awaiting confirmation", async () => {
     expect(await email.sendBookingReceivedEmail(BOOKING)).toBe(true);
     expect(send).toHaveBeenCalledTimes(1);
     const mail = send.mock.calls[0][0];
-    expect(mail.from).toBe("onboarding@resend.dev");
+    expect(mail.from).toBe(SENDER);
     expect(mail.to).toEqual(["ada@example.com"]);
     expect(mail.subject).toBe(
       "Your Day Pass request for 1 July 2026 is awaiting confirmation",
@@ -619,23 +701,43 @@ describe("sendBookingReceivedEmail", () => {
     expect(htmlOf()).toContain("Status:");
   });
 
-  it("carries a cancel button that opens this booking's signed cancel page", async () => {
+  it("closes on a cancel button that opens this booking's signed cancel page", async () => {
     const { cancelUrl } = await import("@/lib/guest-cancel");
     await email.sendBookingReceivedEmail(BOOKING);
-    const link = CANCEL_LINK.exec(htmlOf());
-    expect(link?.[1]).toBe(cancelUrl("bk_1"));
-    expect(htmlOf()).toMatch(
-      /<a href="[^"]*\/cancel\/[^>]*>Cancel booking<\/a>/,
-    );
+    expect(CANCEL_LINK.exec(htmlOf())?.[1]).toBe(cancelUrl("bk_1"));
   });
 
-  it("puts the button under the status and above the sign-off", async () => {
+  it("puts the button under the sign-off, with its note, above the footer", async () => {
     await email.sendBookingReceivedEmail(BOOKING);
     const html = htmlOf();
     const at = (text: string) => html.indexOf(text);
-    expect(at("Status:")).toBeGreaterThan(-1);
-    expect(at("Status:")).toBeLessThan(at("Cancel booking"));
-    expect(at("Cancel booking")).toBeLessThan(at("Best regards,"));
+    expect(at("Status:")).toBeLessThan(at("Best regards,"));
+    expect(at("Best regards,")).toBeLessThan(at("Cancel this booking"));
+    expect(at("Cancel this booking")).toBeLessThan(at(CANCEL_NOTE));
+    expect(at(CANCEL_NOTE)).toBeLessThan(at("background:#fafafa"));
+  });
+
+  it("offers no calendar entry for a booking that is not confirmed", async () => {
+    await email.sendBookingReceivedEmail(BOOKING);
+    expect(htmlOf()).not.toContain("Add to Google Calendar");
+    expect(attachmentsOf()).toBeUndefined();
+  });
+
+  it("drops the button from a request whose dates have passed", async () => {
+    vi.setSystemTime(new Date("2026-07-02T08:00:00Z"));
+    await email.sendBookingReceivedEmail(BOOKING);
+    expect(htmlOf()).not.toContain("/cancel/");
+    expect(htmlOf()).toContain("Best regards,");
+  });
+
+  it("closes the sign-off with how to reach the space, when configured", async () => {
+    vi.stubEnv("BUSINESS_PHONE", "+355 69 219 2666");
+    vi.stubEnv("BUSINESS_EMAIL", "info@example.test");
+    await email.sendBookingReceivedEmail(BOOKING);
+    const html = htmlOf();
+    expect(html).toContain('Phone: <a href="tel:+355692192666"');
+    expect(html).toContain('WhatsApp: <a href="https://wa.me/355692192666"');
+    expect(html).toContain('Email: <a href="mailto:info@example.test"');
   });
 
   it("sends the cancel link to APP_BASE_URL when one is set", async () => {
@@ -725,35 +827,101 @@ describe("sendBookingReceivedEmail", () => {
   });
 });
 
-describe("the cancel button under a confirmation", () => {
-  const LINK =
-    /<a href="(https:\/\/booking\.innospacetirana\.com\/cancel\/bk_1\?t=[A-Za-z0-9_-]{43})"[^>]*>Cancel booking<\/a>/;
-
-  it("carries this booking's signed cancel link", async () => {
-    const { cancelUrl } = await import("@/lib/guest-cancel");
-    await email.sendCustomerStatusEmail(BOOKING, "confirmed");
-    expect(LINK.exec(htmlOf())?.[1]).toBe(cancelUrl("bk_1"));
-  });
-
-  it("says what the button is for, right above it", async () => {
-    const html = await sentHtml();
-    const hint = html.indexOf(
-      "If your plans change, you can cancel your booking here:",
+describe("the bottom of a confirmation", () => {
+  const ROOM: Booking = {
+    ...BOOKING,
+    plan: "event-room",
+    from: "2026-10-12T11:00",
+    to: "2026-10-12T14:00",
+  };
+  const googleLink = (html: string) =>
+    new URL(
+      (
+        /<a href="(https:\/\/calendar\.google\.com\/[^"]*)"[^>]*>Add to Google Calendar<\/a>/.exec(
+          html,
+        )?.[1] ?? ""
+      ).replace(/&amp;/g, "&"),
     );
-    expect(hint).toBeGreaterThan(-1);
-    expect(hint).toBeLessThan(html.indexOf("Cancel booking"));
-  });
+  const icsOf = (call: number = 0) =>
+    attachmentsOf(call)?.[0].content.toString("utf8") ?? "";
 
-  it("closes the email, under the sign-off and above the footer", async () => {
-    vi.stubEnv("BUSINESS_PHONE", "+355 69 219 2666");
+  it("runs sign-off, calendar, cancel, footer, in that order", async () => {
     const html = await sentHtml();
     const at = (text: string) => html.indexOf(text);
-    expect(at("Best regards,")).toBeLessThan(at("Cancel booking"));
-    expect(at("Phone:")).toBeLessThan(at("Cancel booking"));
-    expect(at("Cancel booking")).toBeLessThan(at("background:#fafafa"));
+    expect(at("Best regards,")).toBeGreaterThan(-1);
+    expect(at("Best regards,")).toBeLessThan(at("Add to Google Calendar"));
+    expect(at("Add to Google Calendar")).toBeLessThan(
+      at("Cancel this booking"),
+    );
+    expect(at("Cancel this booking")).toBeLessThan(at("background:#fafafa"));
   });
 
-  it("is there once, however the owner rewrote the body", async () => {
+  it("links the calendar button to Google's add-event page for the booked day", async () => {
+    const url = googleLink(await sentHtml());
+    expect(url.pathname).toBe("/calendar/render");
+    expect(url.searchParams.get("action")).toBe("TEMPLATE");
+    expect(url.searchParams.get("text")).toBe("Day Pass at Test Org");
+    // A whole day ends on the morning after it.
+    expect(url.searchParams.get("dates")).toBe("20260701/20260702");
+  });
+
+  it("says where the other calendars find the booking, under the button", async () => {
+    const html = await sentHtml();
+    const note =
+      "For Apple Calendar, Outlook and others, open the attached booking.ics.";
+    expect(html.indexOf("Add to Google Calendar")).toBeLessThan(
+      html.indexOf(note),
+    );
+    expect(html.indexOf(note)).toBeGreaterThan(-1);
+  });
+
+  it("attaches the booking as booking.ics, a plain file and no invitation", async () => {
+    await sentHtml();
+    expect(attachmentsOf()).toHaveLength(1);
+    const [file] = attachmentsOf() ?? [];
+    expect(file.filename).toBe("booking.ics");
+    // text/calendar is what makes Gmail treat it as an invitation.
+    expect(file.contentType).toBe("application/ics");
+    const ics = icsOf();
+    expect(ics).toContain("METHOD:PUBLISH");
+    expect(ics).toContain("UID:bk_1@booking.innospacetirana.com");
+    expect(ics).toContain("DTSTART;VALUE=DATE:20260701");
+    expect(ics).toContain("DTEND;VALUE=DATE:20260702");
+    expect(ics).toContain("SUMMARY:Day Pass at Test Org");
+    expect(ics).toContain("STATUS:CONFIRMED");
+  });
+
+  it("keeps a room booking's hours, read on Tirana's clock", async () => {
+    await email.sendCustomerStatusEmail(ROOM, "confirmed");
+    const url = googleLink(htmlOf());
+    expect(url.searchParams.get("dates")).toBe(
+      "20261012T110000/20261012T140000",
+    );
+    expect(url.searchParams.get("ctz")).toBe("Europe/Tirane");
+    // 11:00 in Tirana is 09:00 UTC in October.
+    expect(icsOf()).toContain("DTSTART:20261012T090000Z");
+    expect(icsOf()).toContain("DTEND:20261012T120000Z");
+  });
+
+  it("carries this booking's signed cancel link in a filled red button", async () => {
+    const { cancelUrl } = await import("@/lib/guest-cancel");
+    const html = await sentHtml();
+    expect(CANCEL_LINK.exec(html)?.[1]).toBe(cancelUrl("bk_1"));
+    expect(html).toMatch(
+      /\/cancel\/bk_1[^>]*background:#b91c1c[^>]*color:#ffffff/,
+    );
+    expect(html.indexOf("Cancel this booking")).toBeLessThan(
+      html.indexOf(CANCEL_NOTE),
+    );
+  });
+
+  it("fills the calendar button in the brand colour", async () => {
+    expect(await sentHtml()).toMatch(
+      /calendar\.google\.com[^>]*background:#25bdad[^>]*color:#ffffff/,
+    );
+  });
+
+  it("is there once each, however the owner rewrote the body", async () => {
     await email.sendCustomerStatusEmail(
       BOOKING,
       "confirmed",
@@ -761,27 +929,103 @@ describe("the cancel button under a confirmation", () => {
     );
     const html = htmlOf();
     expect(html).toContain("See you at nine.");
-    expect(html.match(/>Cancel booking</g)).toHaveLength(1);
-    expect(LINK.test(html)).toBe(true);
+    expect(html.match(/>Cancel this booking</g)).toHaveLength(1);
+    expect(html.match(/>Add to Google Calendar</g)).toHaveLength(1);
+    expect(attachmentsOf()).toHaveLength(1);
   });
 
-  it("is left off a cancellation, which leaves nothing to cancel", async () => {
+  it("is left off a cancellation, which leaves nothing to add or cancel", async () => {
     await email.sendCustomerStatusEmail(BOOKING, "cancelled");
-    expect(htmlOf()).not.toContain("Cancel booking");
     expect(htmlOf()).not.toContain("/cancel/");
+    expect(htmlOf()).not.toContain("calendar.google.com");
+    expect(attachmentsOf()).toBeUndefined();
   });
 
-  it("follows APP_BASE_URL", async () => {
+  it("offers the cancel button alone for a booking with no dates", async () => {
+    await email.sendCustomerStatusEmail(
+      { ...BOOKING, from: undefined },
+      "confirmed",
+    );
+    expect(htmlOf()).not.toContain("calendar.google.com");
+    expect(attachmentsOf()).toBeUndefined();
+    expect(CANCEL_LINK.test(htmlOf())).toBe(true);
+  });
+
+  it("offers neither once the booked dates have passed", async () => {
+    vi.setSystemTime(new Date("2026-07-02T08:00:00Z"));
+    const html = await sentHtml();
+    expect(html).not.toContain("/cancel/");
+    expect(html).not.toContain("calendar.google.com");
+    expect(attachmentsOf()).toBeUndefined();
+  });
+
+  it("still offers both on the booked day itself", async () => {
+    vi.setSystemTime(new Date("2026-07-01T08:00:00Z"));
+    const html = await sentHtml();
+    expect(CANCEL_LINK.test(html)).toBe(true);
+    expect(attachmentsOf()).toHaveLength(1);
+  });
+
+  it("follows APP_BASE_URL for the cancel link and the calendar entry's id", async () => {
     vi.stubEnv("APP_BASE_URL", "https://staging.example.com/");
     expect(await sentHtml()).toContain(
       '<a href="https://staging.example.com/cancel/bk_1?t=',
     );
+    expect(icsOf()).toContain("UID:bk_1@staging.example.com");
   });
 
   it("adds no table and keeps the red off the confirmation's accent", async () => {
     const html = await sentHtml();
     expect(html).not.toContain("<table");
     expect(html).toContain("color:#25bdad;font-size:22px");
-    expect(html).toContain("background:#25bdad");
+    expect(html).toContain(
+      "height:2px;line-height:2px;font-size:0;background:#25bdad",
+    );
+  });
+});
+
+describe("the footer", () => {
+  it("names the organisation in ink beside its website", async () => {
+    const html = await sentHtml();
+    expect(html).toContain('<span style="color:#000000">Test Org</span> · <a');
+    expect(html).toContain(">innospacetirana.com</a>");
+  });
+
+  // Wrapped word by word around the floated pill, a phone showed "Innospace / Tirana · / link".
+  it("keeps the name and link in one piece that cannot break", async () => {
+    expect(await sentHtml()).toContain(
+      '<span style="display:inline-block;white-space:nowrap"><span style="color:#000000">Test Org</span>',
+    );
+  });
+
+  it("credits the builder in a pill on the right", async () => {
+    const html = await sentHtml();
+    expect(html).toMatch(
+      /<span style="float:right"><a href="https:\/\/stackrover\.tech"/,
+    );
+    expect(html).toContain("Created by <span");
+    expect(html).toContain(">stackrover.tech</span>");
+  });
+
+  // Most mail apps will not draw an SVG image, so the mark is a PNG.
+  it("draws the builder's mark from a versioned PNG this app serves", async () => {
+    expect(await sentHtml()).toContain(
+      '<img src="https://booking.innospacetirana.com/stackrover-mark.png?v=1" alt="" width="22" height="22"',
+    );
+    const png = readFileSync(
+      join(process.cwd(), "public", "stackrover-mark.png"),
+    );
+    expect(png.subarray(1, 4).toString("ascii")).toBe("PNG");
+  });
+
+  it("is the same on every email", async () => {
+    vi.stubEnv("BUSINESS_REVIEW_URL", "https://g.page/r/fixture/review");
+    await email.sendBookingReceivedEmail(BOOKING);
+    await email.sendCustomerStatusEmail(BOOKING, "cancelled");
+    await email.sendReviewRequestEmail({ ...BOOKING, status: "confirmed" });
+    for (const call of [0, 1, 2]) {
+      expect(htmlOf(call)).toContain("stackrover-mark.png?v=1");
+      expect(htmlOf(call)).toContain("line-height:32px;overflow:hidden");
+    }
   });
 });

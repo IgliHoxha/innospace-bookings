@@ -22,6 +22,19 @@ const PLAN_META: Record<BookingPlan, { label: string; period: string }> = {
   },
 };
 
+/** The mailer links a number after this label to WhatsApp instead of the dialler. */
+export const WHATSAPP_LABEL = "WhatsApp:";
+
+// How to reach the space, closing every sign-off. The phone is on WhatsApp too.
+function contactRows(contact: ContactInfo): string[] {
+  const rows: string[] = [];
+  if (contact.phone) {
+    rows.push(`Phone: ${contact.phone}`, `${WHATSAPP_LABEL} ${contact.phone}`);
+  }
+  if (contact.email) rows.push(`Email: ${contact.email}`);
+  return rows;
+}
+
 // Sign-off and contact block for the confirmation email: only configured details appear, the org name closes it.
 function signOff(contact: ContactInfo): string[] {
   const lines: string[] = [];
@@ -37,9 +50,7 @@ function signOff(contact: ContactInfo): string[] {
   }
   if (contact.mapsUrl)
     lines.push("", `View on Google Maps: ${contact.mapsUrl}`);
-  const rows: string[] = [];
-  if (contact.phone) rows.push(`Phone: ${contact.phone}`);
-  if (contact.email) rows.push(`Email: ${contact.email}`);
+  const rows = contactRows(contact);
   if (contact.nid) rows.push(`NID: ${contact.nid}`);
   if (rows.length) lines.push("", ...rows);
   return lines;
@@ -191,9 +202,35 @@ export function bookingSummary(booking: Booking): [string, string][] {
   return rows;
 }
 
-/** Sits above the cancel button under a confirmation. */
-export const CONFIRMED_CANCEL_HINT =
-  "If your plans change, you can cancel your booking here:";
+/** The cancel button that closes an email, and the line under it. */
+export const CANCEL_LABEL = "Cancel this booking";
+export const CANCEL_NOTE =
+  "Only you have this link, and it stops working once the booking has passed.";
+
+/** Where a calendar file opens for a guest whose calendar is not Google's. */
+export const CALENDAR_FILE = "booking.ics";
+export const CALENDAR_LABEL = "Add to Google Calendar";
+export const CALENDAR_NOTE = `For Apple Calendar, Outlook and others, open the attached ${CALENDAR_FILE}.`;
+
+/** What a confirmed booking's calendar entry says. */
+export function calendarCopy(
+  booking: Booking,
+  contact: ContactInfo,
+): { title: string; location: string; description: string } {
+  const type = bookingTypeLabel(booking);
+  const reach = [contact.phone, contact.email].filter((x): x is string => !!x);
+  return {
+    title: `${type} at ${contact.org}`,
+    location: [contact.org, contact.address]
+      .filter((x): x is string => !!x)
+      .join(", "),
+    description: [
+      `Your ${type} booking at ${contact.org}.`,
+      ...(reach.length ? [`Questions: ${reach.join(", ")}`] : []),
+      contact.url,
+    ].join("\n"),
+  };
+}
 
 export const RECEIVED_EMAIL_HEADING = "Booking request received";
 
@@ -210,23 +247,25 @@ export function receivedEmailPreheader(
   return `Received: ${bookingTypeLabel(booking)} for ${datesText(booking)} at ${contact.org}. It is not confirmed yet, and we will email you again as soon as it is.`;
 }
 
-/** In layout order: the summary follows `intro`, the cancel button `outro`. */
+/** In layout order: the summary sits between `intro` and `outro`. */
 export function receivedEmailText(
   booking: Booking,
   contact: ContactInfo,
 ): { intro: string; outro: string; signOff: string } {
+  const rows = contactRows(contact);
   return {
     intro: [
       `Hi ${firstName(booking) || "there"},`,
       "",
       `Thank you for your booking request at ${contact.org}. We have received it, but it is not confirmed yet.`,
     ].join("\n"),
-    outro: [
+    outro:
       "We will check availability and email you again as soon as your booking is confirmed.",
-      "",
-      "If your plans change, you can cancel the request here:",
+    signOff: [
+      "Best regards,",
+      contact.org,
+      ...(rows.length ? ["", ...rows] : []),
     ].join("\n"),
-    signOff: ["Best regards,", contact.org].join("\n"),
   };
 }
 

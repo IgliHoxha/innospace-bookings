@@ -71,7 +71,7 @@ misconfigured deploy fails loudly instead of silently running on a default.
 | Var | Required | Purpose |
 | --- | --- | --- |
 | `RESEND_API_KEY` | no | Resend API key. If empty, emails are skipped (bookings still stored). |
-| `EMAIL_FROM` | yes | Verified Resend sender (e.g. `bookings@innospacetirana.com`). |
+| `EMAIL_FROM` | yes | Verified Resend sender (e.g. `bookings@innospacetirana.com`). A bare address is sent under the name "Innospace Tirana Booking"; write `Name <address>` to use another. |
 | `EMAIL_REPLY_TO` | no | `Reply-To` on every email, so replies reach a real inbox instead of the sender. Blank = replies go to `EMAIL_FROM`. |
 | `APP_BASE_URL` | no | Base URL for links/logo in emails. Defaults to the production host. |
 | `DASHBOARD_USERNAME` / `DASHBOARD_PASSWORD` | yes | Dashboard sign-in credentials. |
@@ -160,7 +160,7 @@ the dashboard has an editable Confirm/Cancel email; your edits are sent verbatim
 
 Every stored booking that left an address gets one email straight away: the
 request arrived, it is **not confirmed yet**, what was asked for, its status
-("Awaiting confirmation") and a **Cancel booking** button. It needs
+("Awaiting confirmation") and a **Cancel this booking** button. It needs
 `RESEND_API_KEY` like the other emails and is sent after the response, so a slow
 or failing mailer never costs a booking.
 
@@ -173,9 +173,23 @@ that is new or confirmed until its last day has passed. The booking moves to
 Cancelled, the guest is sent no email (the "fully booked" cancellation is the
 owner's), and the owner gets a Telegram message, "Cancelled by the guest".
 
-The confirmation email ends on the same button, under a line of its own, whether
-the body is the template or your edit from the dashboard (the editor shows the
-text only). The cancellation email has none.
+### The bottom of every email
+
+Under the sign-off (which lists the phone, the same number on WhatsApp, and the
+email address when they are configured), a confirmation closes with two sections,
+each a button and a line of fine print:
+
+- **Add to Google Calendar**, with the booking attached as `booking.ics` for
+  Apple Calendar, Outlook and the rest. A pass is a whole-day entry through its
+  last day; an Event Room booking with hours keeps them, read on Tirana's clock.
+- **Cancel this booking**, the same signed link as the received email.
+
+Both are added by the mailer after the body, so they are there whether the body
+is the template or your edit from the dashboard (the editor shows the text only),
+and both are left off once the booked dates have passed. The received email has
+the cancel section alone; the cancellation email has neither. The footer names the
+organisation and its website and carries the "Created by stackrover.tech" pill,
+whose mark is `public/stackrover-mark.png`.
 
 ### Automatic review request
 
@@ -383,6 +397,7 @@ src/
     telegram.ts  new-booking alert to the owner
     telegram-reply.ts  acting on a yes / no / delete reply to it
     templates.ts email bodies + pricing (shared with the UI)
+    calendar.ts  a confirmed booking as booking.ics and a Google Calendar link
     review.ts    review request copy and rules (shared with the UI)
     review-auto.ts  the automatic review email run
   instrumentation.ts             starts that run when the server starts

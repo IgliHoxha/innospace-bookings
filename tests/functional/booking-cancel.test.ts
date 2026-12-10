@@ -288,6 +288,17 @@ describe("the cancel button in the confirmation email", () => {
     const url = new URL(link);
     expect(url.pathname).toBe(`/cancel/${b.id}`);
 
+    // The same email puts the booked day in the guest's calendar.
+    const [file] = send.mock.calls[0][0].attachments as {
+      filename: string;
+      content: Buffer;
+    }[];
+    expect(file.filename).toBe("booking.ics");
+    expect(file.content.toString("utf8")).toContain(
+      "DTSTART;VALUE=DATE:20261014",
+    );
+    expect(html).toContain("Add to Google Calendar");
+
     const fetchMock = stubTelegram();
     const res = await cancel(b.id, url.searchParams.get("t"));
     expect(res.status).toBe(200);
@@ -309,5 +320,6 @@ describe("the cancel button in the confirmation email", () => {
       params({ id: b.id }),
     );
     expect(send.mock.calls[0][0].html).not.toContain("/cancel/");
+    expect(send.mock.calls[0][0].attachments).toBeUndefined();
   });
 });

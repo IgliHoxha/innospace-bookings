@@ -63,12 +63,27 @@ describe("cache headers", () => {
   });
 
   it("never marks an authenticated path public", async () => {
-    const assets = ["/logo-mark.svg", "/logo.svg", "/favicon.png"];
+    const assets = [
+      "/logo-mark.svg",
+      "/stackrover-mark.png",
+      "/logo.svg",
+      "/favicon.png",
+    ];
     for (const rule of await rules()) {
       if (!rule.headers[0].value.includes("public")) continue;
       expect(assets).toContain(rule.source);
     }
   });
+
+  it.each(["/logo-mark.svg", "/stackrover-mark.png"])(
+    "lets the edge hold %s for a year, since its email URL is versioned",
+    async (path) => {
+      const value = await onePolicy(path);
+      expect(value).toContain("public");
+      expect(value).toContain("s-maxage=31536000");
+      expect(value).toContain("immutable");
+    },
+  );
 
   it("lets the edge hold the email logo for a year, since its URL is versioned", async () => {
     const value = await onePolicy("/logo-mark.svg");

@@ -347,23 +347,124 @@ describe("the received email's copy", () => {
     expect(intro.split("\n")[0]).toBe("Hi there,");
   });
 
-  it("promises a second email and leads into the cancel button", () => {
+  it("promises a second email", () => {
     const { outro } = t.receivedEmailText(base, MINIMAL);
-    expect(outro).toContain("email you again as soon as your booking is");
-    expect(outro.trimEnd().endsWith("cancel the request here:")).toBe(true);
-  });
-
-  it("words the confirmation's cancel line for a booking, not a request", () => {
-    expect(t.CONFIRMED_CANCEL_HINT).toBe(
-      "If your plans change, you can cancel your booking here:",
+    expect(outro).toBe(
+      "We will check availability and email you again as soon as your booking is confirmed.",
     );
   });
 
   it("signs off as the organisation, without the access details a confirmed guest gets", () => {
     const { intro, outro, signOff } = t.receivedEmailText(base, FULL);
-    expect(signOff).toBe("Best regards,\nInnoSpace Tirana");
+    expect(signOff.split("\n")).toEqual([
+      "Best regards,",
+      "InnoSpace Tirana",
+      "",
+      "Phone: +355 1",
+      "WhatsApp: +355 1",
+      "Email: info@x.com",
+    ]);
     const all = [intro, outro, signOff].join("\n");
     expect(all).not.toContain("access instructions");
     expect(all).not.toContain("1 Test St");
+  });
+
+  it("signs off with the organisation alone when no contact is configured", () => {
+    expect(t.receivedEmailText(base, MINIMAL).signOff).toBe(
+      "Best regards,\nInnoSpace Tirana",
+    );
+  });
+});
+
+describe("the contact rows", () => {
+  it("offer the phone on WhatsApp too, right under it", () => {
+    const lines = t
+      .emailBodyText(base, "confirmed", NO_PRICES, FULL)
+      .split("\n");
+    const phone = lines.indexOf("Phone: +355 1");
+    expect(phone).toBeGreaterThan(-1);
+    expect(lines.slice(phone, phone + 3)).toEqual([
+      "Phone: +355 1",
+      "WhatsApp: +355 1",
+      "Email: info@x.com",
+    ]);
+  });
+
+  it("show no WhatsApp line without a phone", () => {
+    const body = t.emailBodyText(base, "confirmed", NO_PRICES, {
+      ...MINIMAL,
+      email: "info@x.com",
+    });
+    expect(body).toContain("Email: info@x.com");
+    expect(body).not.toContain("WhatsApp");
+  });
+
+  it("keep the NID last, on the confirmation only", () => {
+    const withNid = { ...FULL, nid: "L00000000A" };
+    const body = t.emailBodyText(base, "confirmed", NO_PRICES, withNid);
+    expect(body.trimEnd().endsWith("NID: L00000000A")).toBe(true);
+    expect(t.receivedEmailText(base, withNid).signOff).not.toContain("NID");
+  });
+
+  it("label the WhatsApp line as the mailer looks for it", () => {
+    expect(t.WHATSAPP_LABEL).toBe("WhatsApp:");
+  });
+});
+
+describe("the closing buttons' copy", () => {
+  it("words the cancel button and its note for a booking", () => {
+    expect(t.CANCEL_LABEL).toBe("Cancel this booking");
+    expect(t.CANCEL_NOTE).toBe(
+      "Only you have this link, and it stops working once the booking has passed.",
+    );
+  });
+
+  it("names the attached file in the calendar note", () => {
+    expect(t.CALENDAR_LABEL).toBe("Add to Google Calendar");
+    expect(t.CALENDAR_FILE).toBe("booking.ics");
+    expect(t.CALENDAR_NOTE).toBe(
+      "For Apple Calendar, Outlook and others, open the attached booking.ics.",
+    );
+  });
+});
+
+describe("calendarCopy", () => {
+  it("titles the entry with the plan and the organisation", () => {
+    expect(t.calendarCopy(base, MINIMAL).title).toBe(
+      "Day Pass at InnoSpace Tirana",
+    );
+    expect(t.calendarCopy(ROOM, MINIMAL).title).toBe(
+      "Event Room at InnoSpace Tirana",
+    );
+  });
+
+  it("locates it at the organisation, with the address when there is one", () => {
+    expect(t.calendarCopy(base, MINIMAL).location).toBe("InnoSpace Tirana");
+    expect(t.calendarCopy(base, FULL).location).toBe(
+      "InnoSpace Tirana, 1 Test St",
+    );
+  });
+
+  it("describes the booking, how to ask about it, and the website", () => {
+    expect(t.calendarCopy(base, FULL).description.split("\n")).toEqual([
+      "Your Day Pass booking at InnoSpace Tirana.",
+      "Questions: +355 1, info@x.com",
+      "https://innospacetirana.com",
+    ]);
+  });
+
+  it("leaves the questions line out when no contact is configured", () => {
+    expect(t.calendarCopy(base, MINIMAL).description.split("\n")).toEqual([
+      "Your Day Pass booking at InnoSpace Tirana.",
+      "https://innospacetirana.com",
+    ]);
+  });
+
+  it("carries nothing the guest typed", () => {
+    const copy = t.calendarCopy(
+      { ...base, fullName: "Zed", note: "secret note" },
+      FULL,
+    );
+    expect(JSON.stringify(copy)).not.toMatch(/Zed|secret note/);
   });
 });

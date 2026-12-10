@@ -65,6 +65,33 @@ describe("changeBookingStatus", () => {
     expect(isCancelToken(b.id, token?.[1])).toBe(true);
   });
 
+  it("attaches the stored booking's dates to a confirmation as a calendar file", async () => {
+    const b = await db.createBooking({
+      fullName: "Ada",
+      email: "ada@example.com",
+      plan: "weekly-pass",
+      from: "2031-03-03",
+      to: "2031-03-07",
+    });
+    await actions.changeBookingStatus(b.id, "confirmed");
+    const [file] = send.mock.calls[0][0].attachments as {
+      filename: string;
+      content: Buffer;
+    }[];
+    expect(file.filename).toBe("booking.ics");
+    const ics = file.content.toString("utf8");
+    expect(ics).toContain(`UID:${b.id}@booking.innospacetirana.com`);
+    expect(ics).toContain("DTSTART;VALUE=DATE:20310303");
+    // The Friday is the last day, so the entry ends on the Saturday.
+    expect(ics).toContain("DTEND;VALUE=DATE:20310308");
+  });
+
+  it("attaches nothing for a booking that gave no dates", async () => {
+    const b = await seed();
+    await actions.changeBookingStatus(b.id, "confirmed");
+    expect(send.mock.calls[0][0].attachments).toBeUndefined();
+  });
+
   it("puts no cancel link in a cancellation", async () => {
     const b = await seed();
     await actions.changeBookingStatus(b.id, "cancelled");

@@ -76,7 +76,7 @@ describe("POST /api/bookings (received email)", () => {
     expect(mail().html).toMatch(
       /Status:<\/span> <span [^>]*>Awaiting confirmation</,
     );
-    expect(mail().html).toMatch(/>Cancel booking<\/a>/);
+    expect(mail().html).toMatch(/>Cancel this booking<\/a>/);
   });
 
   it("leaves the booking new: the email decides nothing", async () => {

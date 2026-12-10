@@ -38,6 +38,16 @@ const nextConfig = {
           },
         ],
       },
+      // The email footer's credit mark, versioned the same way (CREDIT_MARK_VERSION).
+      {
+        source: "/stackrover-mark.png",
+        headers: [
+          {
+            key: "Cache-Control",
+            value: "public, max-age=86400, s-maxage=31536000, immutable",
+          },
+        ],
+      },
       // Unversioned, so a day at the edge and a background refresh after it.
       { source: "/logo.svg", headers: unversionedAsset },
       { source: "/favicon.png", headers: unversionedAsset },

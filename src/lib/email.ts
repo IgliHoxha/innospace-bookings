@@ -1,4 +1,11 @@
-import { Resend } from "resend";
+import { Resend, type Attachment } from "resend";
+import {
+  calendarSpan,
+  googleCalendarUrl,
+  icsCalendar,
+  sequenceOf,
+  type CalendarEvent,
+} from "./calendar";
 import {
   appBaseUrl,
   getContactFromEnv,
@@ -6,7 +13,7 @@ import {
   optionalEnv,
   requireEnv,
 } from "./env-app";
-import { cancelUrl } from "./guest-cancel";
+import { cancelUrl, guestCancelState } from "./guest-cancel";
 import type { Booking, ContactInfo } from "./types";
 import {
   REVIEW_EMAIL_HEADING,
@@ -15,9 +22,15 @@ import {
   reviewEmailText,
 } from "./review";
 import {
-  CONFIRMED_CANCEL_HINT,
+  CALENDAR_FILE,
+  CALENDAR_LABEL,
+  CALENDAR_NOTE,
+  CANCEL_LABEL,
+  CANCEL_NOTE,
   RECEIVED_EMAIL_HEADING,
+  WHATSAPP_LABEL,
   bookingSummary,
+  calendarCopy,
   emailBodyText,
   emailHeading,
   emailPreheader,
@@ -36,12 +49,31 @@ const RED = "#b91c1c";
 const GREY = "#6b7280";
 const AMBER_BG = "#fef3c7";
 const AMBER_INK = "#92400e";
+// Fine print under a button: darker than the footer's grey, as 12px copy needs the contrast.
+const MUTED = "#767676";
+const DIVIDER = "#eee";
+
+// A booking's hours are Tirana's wall clock; the server runs in UTC.
+const ZONE = "Europe/Tirane";
 
 // Gmail's image proxy caches per URL, so bump this whenever logo-mark.svg changes.
 const LOGO_VERSION = "6";
 
 function emailLogoUrl(): string {
   return `${appBaseUrl()}/logo-mark.svg?v=${LOGO_VERSION}`;
+}
+
+// A PNG, not the dashboard's inline SVG: most mail apps will not draw an SVG image.
+const CREDIT_MARK_VERSION = "1";
+const CREDIT_URL = "https://stackrover.tech";
+
+function creditMarkUrl(): string {
+  return `${appBaseUrl()}/stackrover-mark.png?v=${CREDIT_MARK_VERSION}`;
+}
+
+// The website footer's "Created by" pill, floated right since the email holds no table.
+function creditPill(): string {
+  return `<a href="${CREDIT_URL}" style="display:inline-block;padding:4px 12px 4px 4px;border-radius:9999px;background:#f6f5f6;border:1px solid #e2dfe2;color:${INK};text-decoration:none;font-size:12px;line-height:22px;white-space:nowrap"><img src="${escapeHtml(creditMarkUrl())}" alt="" width="22" height="22" style="width:22px;height:22px;vertical-align:middle;border:0;margin-right:8px" /><span style="vertical-align:middle">Created by <span style="font-size:13px;font-weight:700;color:${INK}">stackrover.tech</span></span></a>`;
 }
 
 // 329x308 artwork at 32px tall. Clients that ignore CSS need the width attribute or reserve the full size.
@@ -90,11 +122,21 @@ function textToHtml(text: string): string {
         .replace(/\n/g, "<br/>")
         .replace(
           LINKABLE,
-          (match, url?: string, mail?: string, phone?: string) => {
+          (
+            match: string,
+            url: string | undefined,
+            mail: string | undefined,
+            phone: string | undefined,
+            at: number,
+            line: string,
+          ) => {
             const link = (href: string, label: string) =>
               `<a href="${href}" style="color:${BRAND}">${label}</a>`;
             if (url) return link(url, url);
             if (mail) return link(`mailto:${mail}`, mail);
+            // The same number, opened in WhatsApp rather than dialled.
+            if (phone && line.slice(0, at).endsWith(`${WHATSAPP_LABEL} `))
+              return link(`https://wa.me/${phone.replace(/\D/g, "")}`, phone);
             // tel: wants digits only; the visible text keeps its spacing.
             if (phone)
               return link(`tel:${phone.replace(/[^\d+]/g, "")}`, phone);
@@ -118,14 +160,56 @@ function summaryHtml(rows: [string, string][]): string {
   return `<div style="margin:0 0 14px;padding:14px 16px;background:#f9fafb;border:1px solid #e5e7eb;border-radius:10px;color:${INK};font-size:14px;line-height:1.8">${rows.map(row).join("")}</div>`;
 }
 
-// Outlined, not filled: cancelling is never the email's loudest thing.
-function cancelButtonHtml(href: string, gapBelow: number = 20): string {
-  return `<p style="margin:0 0 ${gapBelow}px"><a href="${escapeHtml(href)}" style="display:inline-block;padding:10px 22px;border:1px solid ${RED};border-radius:999px;color:${RED};font-size:14px;font-weight:600;text-decoration:none">Cancel booking</a></p>`;
+// One closing section: a rule, a filled button, a line of fine print. Apart from the body, which the owner may have rewritten.
+function actionBlock(
+  href: string,
+  label: string,
+  colour: string,
+  note: string,
+): string {
+  return `
+    <div style="margin:26px 0 0;padding:18px 0 0;border-top:1px solid ${DIVIDER}">
+      <a href="${escapeHtml(href)}" style="display:inline-block;background:${colour};border:1px solid ${colour};color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:8px;font-weight:600;font-size:13px">${escapeHtml(label)}</a>
+      <p style="margin:10px 0 0;color:${MUTED};font-size:12px">${escapeHtml(note)}</p>
+    </div>`;
 }
 
-// Apart from the body, which the owner may have rewritten.
-function cancelFooterHtml(href: string): string {
-  return `<div style="margin-top:22px;padding-top:18px;border-top:1px solid #e5e7eb">${textToHtml(CONFIRMED_CANCEL_HINT)}${cancelButtonHtml(href, 0)}</div>`;
+/** The cancel button, while its link can still cancel something. */
+function cancelBlock(booking: Booking, now: Date): string {
+  if (guestCancelState(booking, now) !== "open") return "";
+  return actionBlock(cancelUrl(booking.id), CANCEL_LABEL, RED, CANCEL_NOTE);
+}
+
+/** The add-to-calendar button and its file, for a confirmed booking with dates still ahead. */
+function calendarParts(
+  booking: Booking,
+  contact: ContactInfo,
+  now: Date,
+): { html: string; attachment: Attachment } | null {
+  const span = calendarSpan(booking.from, booking.to);
+  if (!span || guestCancelState(booking, now) !== "open") return null;
+
+  const event: CalendarEvent = {
+    // The app's host, so ids from another system can never collide with these.
+    uid: `${booking.id}@${new URL(appBaseUrl()).hostname}`,
+    span,
+    ...calendarCopy(booking, contact),
+    sequence: sequenceOf(now),
+  };
+  return {
+    html: actionBlock(
+      googleCalendarUrl(event, ZONE),
+      CALENDAR_LABEL,
+      BRAND,
+      CALENDAR_NOTE,
+    ),
+    attachment: {
+      filename: CALENDAR_FILE,
+      content: Buffer.from(icsCalendar(event, ZONE, now), "utf8"),
+      // A plain file, not text/calendar: that type is what makes Gmail treat it as an invitation.
+      contentType: "application/ics",
+    },
+  };
 }
 
 // Stops a client scraping past the preheader. Zero-width characters only: Gmail showed real spaces as a gap.
@@ -146,6 +230,7 @@ function shell(opts: {
   const { accent, heading, bodyHtml, contact, preheader } = opts;
   // Footer website link; visible text drops the scheme and any trailing slash.
   const website = contact.url.replace(/^https?:\/\//, "").replace(/\/$/, "");
+  // The footer's name and link stay one piece, so a narrow screen drops them under the pill whole.
   // No border under the header: the accent rule closes it. The rule zeroes its type, or line-height fattens its 2px.
   return `
   ${preheaderHtml(preheader)}
@@ -159,26 +244,42 @@ function shell(opts: {
         <h1 style="margin:0 0 16px;color:${accent};font-size:22px">${heading}</h1>
         ${bodyHtml}
       </div>
-      <div style="padding:16px 28px;background:#fafafa;border-top:1px solid #eee;color:#a59ba5;font-size:12px">
-        ${escapeHtml(contact.org)} · <a href="${escapeHtml(contact.url)}" style="color:${BRAND};text-decoration:none">${escapeHtml(website)}</a>
+      <div style="padding:14px 28px;background:#fafafa;border-top:1px solid ${DIVIDER};color:#a59ba5;font-size:12px;line-height:32px;overflow:hidden">
+        <span style="float:right">${creditPill()}</span>
+        <span style="display:inline-block;white-space:nowrap"><span style="color:${INK}">${escapeHtml(contact.org)}</span> · <a href="${escapeHtml(contact.url)}" style="color:${BRAND};text-decoration:none">${escapeHtml(website)}</a></span>
       </div>
     </div>
   </div>`;
+}
+
+// What the inbox shows as the sender, in place of the bare address.
+const SENDER_NAME = "Innospace Tirana Booking";
+
+/** EMAIL_FROM with the app's name in front, unless it already carries a name of its own. */
+function from(): string {
+  const address = requireEnv("EMAIL_FROM").trim();
+  return address.includes("<") ? address : `${SENDER_NAME} <${address}>`;
 }
 
 /** Hands one email to Resend. `what` names it in the log. True only when accepted. */
 async function deliver(
   resend: Resend,
   what: string,
-  mail: { to: string; subject: string; html: string },
+  mail: {
+    to: string;
+    subject: string;
+    html: string;
+    attachment?: Attachment;
+  },
 ): Promise<boolean> {
   const { error } = await resend.emails.send({
-    from: requireEnv("EMAIL_FROM"),
+    from: from(),
     to: [mail.to],
     // Where a reply lands instead of the sender; unset keeps the sender replyable.
     replyTo: optionalEnv("EMAIL_REPLY_TO"),
     subject: mail.subject,
     html: mail.html,
+    ...(mail.attachment ? { attachments: [mail.attachment] } : {}),
   });
   if (error) {
     console.error(`[email] ${what} was rejected:`, error.message);
@@ -205,20 +306,24 @@ export async function sendCustomerStatusEmail(
     customBody ?? emailBodyText(booking, status, getPricingFromEnv(), contact)
   ).trim();
 
+  // Only a confirmation leaves something to put in a calendar or to cancel.
+  const now = new Date();
+  const confirmed = status === "confirmed" ? { ...booking, status } : null;
+  const calendar = confirmed && calendarParts(confirmed, contact, now);
+  const cancel = confirmed ? cancelBlock(confirmed, now) : "";
+
   return deliver(resend, "status email", {
     to: booking.email,
     subject: emailSubject(status, booking),
     html: shell({
       accent: status === "confirmed" ? BRAND : RED,
       heading: emailHeading(status),
-      // Only a confirmation leaves something to cancel.
-      bodyHtml:
-        textToHtml(body) +
-        (status === "confirmed" ? cancelFooterHtml(cancelUrl(booking.id)) : ""),
+      bodyHtml: textToHtml(body) + (calendar?.html ?? "") + cancel,
       contact,
       // Built from the booking, never from `body`: an edited body could open with anything.
       preheader: emailPreheader(booking, status, contact),
     }),
+    attachment: calendar?.attachment,
   });
 }
 
@@ -245,8 +350,8 @@ export async function sendBookingReceivedEmail(
         textToHtml(text.intro),
         summaryHtml(bookingSummary(booking)),
         textToHtml(text.outro),
-        cancelButtonHtml(cancelUrl(booking.id)),
         textToHtml(text.signOff),
+        cancelBlock(booking, new Date()),
       ].join(""),
       contact,
       preheader: receivedEmailPreheader(booking, contact),
