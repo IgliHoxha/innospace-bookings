@@ -17,7 +17,7 @@ booking form. It:
 - **Hosting:** Fly.io (Docker) behind `booking.innospacetirana.com`
 
 <p align="center">
-  <img src="docs/img/dashboard.png" alt="The bookings dashboard: total/new/confirmed/cancelled counters, a search-and-filter bar, and a row per booking with guest details, plan, dates, status badge, and an editable confirm/cancel email" width="900">
+  <img src="docs/img/dashboard.png" alt="The bookings dashboard: a four-week calendar of upcoming bookings, total/new/confirmed/cancelled counters, a search-and-filter bar, and a row per booking with guest details, plan, dates, status badge, and an editable confirm/cancel email" width="900">
 </p>
 
 Above the list, a calendar shows the new and confirmed bookings still ahead,

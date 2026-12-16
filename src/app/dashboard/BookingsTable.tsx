@@ -111,12 +111,14 @@ export default function BookingsTable({
               )}
             </td>
             <td>{b.plan ? bookingTypeLabel(b) : "-"}</td>
-            <td className="dates">{formatDateRangeShort(b.from, b.to)}</td>
-            <td style={{ maxWidth: 220 }}>{b.note || "-"}</td>
+            <td>
+              <DateRange from={b.from} to={b.to} />
+            </td>
+            <td className="note">{b.note || "-"}</td>
             <td>
               <span className={`badge ${b.status}`}>{b.status}</span>
             </td>
-            <td>
+            <td className="email-cell">
               <EmailPreview
                 booking={b}
                 drafts={drafts[b.id] || {}}
@@ -182,6 +184,22 @@ function SortHeader({
         </span>
       </button>
     </th>
+  );
+}
+
+/** The booked dates, which may break before the arrow and nowhere else. */
+function DateRange({ from, to }: Pick<Booking, "from" | "to">) {
+  const [start, end] = formatDateRangeShort(from, to).split(" → ");
+  return (
+    <>
+      <span className="dates">{start}</span>
+      {end && (
+        <>
+          {" "}
+          <span className="dates">→ {end}</span>
+        </>
+      )}
+    </>
   );
 }
 

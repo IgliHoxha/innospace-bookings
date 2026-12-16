@@ -235,8 +235,12 @@ a {
 }
 
 /* Per-row email template preview */
+/* Preferred, so the spare width goes to the editor; it still gives way down to the preview's minimum. */
+.email-cell {
+  width: 300px;
+}
 .email-preview {
-  min-width: 280px;
+  min-width: 240px;
 }
 .email-tabs {
   display: flex;
@@ -295,11 +299,12 @@ a {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 320px;
+  /* Takes the column's width instead of setting it. */
+  width: 0;
+  min-width: 100%;
 }
 .email-text {
   width: 100%;
-  min-width: 280px;
   border: 1px solid var(--border);
   border-radius: 8px;
   padding: 10px 12px;
@@ -659,7 +664,7 @@ table {
 th,
 td {
   text-align: left;
-  padding: 12px 14px;
+  padding: 12px 10px;
   border-bottom: 1px solid var(--border);
   vertical-align: top;
 }
@@ -704,6 +709,16 @@ th {
 }
 tr:last-child td {
   border-bottom: none;
+}
+/* Wide enough for an ordinary address and a few words; a longer unbroken one wraps. */
+.who {
+  min-width: 170px;
+  overflow-wrap: anywhere;
+}
+.note {
+  min-width: 110px;
+  max-width: 220px;
+  overflow-wrap: anywhere;
 }
 .who strong {
   display: block;
@@ -1011,6 +1026,24 @@ tr:last-child td {
 /* A sentence, not a one-word status. */
 .cancel-summary .badge {
   text-transform: none;
+}
+
+/* The table at its tightest, so every button stays in view down to a 1024px window. */
+@media (max-width: 1180px) {
+  th,
+  td {
+    padding-left: 6px;
+    padding-right: 6px;
+  }
+  .who {
+    min-width: 160px;
+  }
+  .note {
+    min-width: 100px;
+  }
+  .email-preview {
+    min-width: 160px;
+  }
 }
 
 /* Responsive polish - mirror the marketing site tightening on small screens. */
