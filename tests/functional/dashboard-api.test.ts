@@ -160,6 +160,33 @@ describe("fetchBookings against GET /api/bookings", () => {
     expect(page?.total).toBe(0);
   });
 
+  it("brings the calendar along, and a cancelled booking leaves it", async () => {
+    vi.setSystemTime(new Date("2026-12-16T09:00:00Z"));
+    const { id } = await db.createBooking({
+      fullName: "Ada",
+      plan: "event-room",
+      from: "2026-12-17T11:00",
+      to: "2026-12-17T14:00",
+    });
+    const upcoming = async () =>
+      (await api.fetchBookings(view({ search: "nobody" })))?.upcoming;
+    expect(await upcoming()).toEqual({
+      today: "2026-12-16",
+      bookings: [
+        {
+          id,
+          status: "new",
+          fullName: "Ada",
+          plan: "event-room",
+          from: "2026-12-17T11:00",
+          to: "2026-12-17T14:00",
+        },
+      ],
+    });
+    await api.updateStatus(id, "cancelled");
+    expect((await upcoming())?.bookings).toEqual([]);
+  });
+
   it("gives null, not a page, once the session is gone", async () => {
     await seed(3);
     token = undefined;

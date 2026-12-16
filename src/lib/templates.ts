@@ -102,7 +102,7 @@ function titleCase(s: string): string {
     .replace(/\w\S*/g, (w) => w.charAt(0).toUpperCase() + w.slice(1));
 }
 
-export function bookingTypeLabel(booking: Booking): string {
+export function bookingTypeLabel(booking: Pick<Booking, "plan">): string {
   if (!booking.plan) return "Booking";
   return PLAN_META[booking.plan]?.label ?? titleCase(booking.plan);
 }

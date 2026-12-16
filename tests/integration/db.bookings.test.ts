@@ -755,3 +755,88 @@ describe("deleteBookings", () => {
     expect((await db.queryBookings({ filter: "deleted" })).total).toBe(0);
   });
 });
+
+describe("queryBookings (upcoming)", () => {
+  afterEach(() => vi.useRealTimers());
+
+  const at = (iso: string) => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(iso));
+  };
+  const upcoming = async (q = {}) => (await db.queryBookings(q)).upcoming;
+  const names = async (q = {}) =>
+    (await upcoming(q)).bookings.map((b) => b.fullName);
+
+  it("holds what has not ended yet, by start, whatever the booking's length", async () => {
+    at("2026-12-16T09:00:00Z");
+    for (const [fullName, from, to] of [
+      ["Later", "2026-12-20T11:00", "2026-12-20T14:00"],
+      ["Ended", "2026-12-14", "2026-12-15"],
+      ["Last day today", "2026-12-10", "2026-12-16"],
+      ["Earlier today", "2026-12-16T08:00", "2026-12-16T09:00"],
+      ["No end", "2026-12-17", undefined],
+      ["No dates", undefined, undefined],
+    ] as const) {
+      await db.createBooking(input({ fullName, from, to }));
+    }
+    expect(await names()).toEqual([
+      "Last day today",
+      "Earlier today",
+      "No end",
+      "Later",
+    ]);
+  });
+
+  it("holds new and confirmed bookings only", async () => {
+    at("2026-12-16T09:00:00Z");
+    for (const status of [
+      "new",
+      "confirmed",
+      "cancelled",
+      "deleted",
+    ] as const) {
+      const { id } = await db.createBooking(
+        input({ fullName: status, from: "2026-12-17" }),
+      );
+      await db.updateBookingStatus(id, status);
+    }
+    expect((await names()).sort()).toEqual(["confirmed", "new"]);
+  });
+
+  it("is the same on every tab, page and search of the list", async () => {
+    at("2026-12-16T09:00:00Z");
+    await db.createBooking(input({ from: "2026-12-17" }));
+    expect(await names({ filter: "deleted" })).toEqual(["Ada"]);
+    expect(await names({ search: "nobody" })).toEqual(["Ada"]);
+    expect(await names({ page: 9, pageSize: 1 })).toEqual(["Ada"]);
+  });
+
+  it("turns the day at midnight in Tirana, not in UTC", async () => {
+    at("2026-12-16T22:59:00Z");
+    await db.createBooking(input({ from: "2026-12-16" }));
+    expect(await upcoming()).toMatchObject({
+      today: "2026-12-16",
+      bookings: [{ fullName: "Ada" }],
+    });
+    vi.setSystemTime(new Date("2026-12-16T23:00:00Z"));
+    expect(await upcoming()).toEqual({ today: "2026-12-17", bookings: [] });
+  });
+
+  it("carries what the calendar draws, not the note or the phone", async () => {
+    at("2026-12-16T09:00:00Z");
+    const { id } = await db.createBooking(
+      input({ from: "2026-12-17", note: "private", phoneNumber: "+355" }),
+    );
+    expect((await upcoming()).bookings).toEqual([
+      {
+        id,
+        status: "new",
+        fullName: "Ada",
+        email: "ada@example.com",
+        plan: "daily-pass",
+        from: "2026-12-17",
+        to: undefined,
+      },
+    ]);
+  });
+});

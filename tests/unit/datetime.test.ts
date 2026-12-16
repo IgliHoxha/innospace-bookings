@@ -5,6 +5,7 @@ import {
   formatDateRangeLong,
   formatDateRangeShort,
   formatDateTime,
+  formatDayMonth,
   hasEnded,
   pad2,
   todayYMD,
@@ -183,6 +184,14 @@ describe("hasEnded", () => {
   it("is false without a usable date", () => {
     expect(hasEnded(undefined, undefined, "2026-07-02")).toBe(false);
     expect(hasEnded("not-a-date", undefined, "2026-07-02")).toBe(false);
+  });
+});
+
+describe("formatDayMonth", () => {
+  it("names a day without its year, and nothing for a bad date", () => {
+    expect(formatDayMonth("2026-12-04T11:00")).toBe("4 Dec");
+    expect(formatDayMonth("soon")).toBe("");
+    expect(formatDayMonth(undefined)).toBe("");
   });
 });
 

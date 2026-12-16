@@ -20,6 +20,10 @@ booking form. It:
   <img src="docs/img/dashboard.png" alt="The bookings dashboard: total/new/confirmed/cancelled counters, a search-and-filter bar, and a row per booking with guest details, plan, dates, status badge, and an editable confirm/cancel email" width="900">
 </p>
 
+Above the list, a calendar shows the new and confirmed bookings still ahead,
+four weeks at a time from the current one. Click a booking there to find it in
+the list.
+
 Filter by status (the counters double as filters) or search across name,
 email, plan, and note:
 
@@ -398,6 +402,7 @@ src/
     telegram-reply.ts  acting on a yes / no / delete reply to it
     templates.ts email bodies + pricing (shared with the UI)
     calendar.ts  a confirmed booking as booking.ics and a Google Calendar link
+    upcoming.ts  the dashboard's calendar of upcoming bookings
     review.ts    review request copy and rules (shared with the UI)
     review-auto.ts  the automatic review email run
   instrumentation.ts             starts that run when the server starts

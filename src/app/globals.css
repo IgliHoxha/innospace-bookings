@@ -351,6 +351,130 @@ a {
   color: var(--plum-light);
 }
 
+/* Upcoming bookings as a calendar: each week is one grid, its bars laid over its day cells. */
+.cal {
+  margin: 24px 0;
+}
+.cal-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 14px 16px;
+}
+.cal-head h2 {
+  margin: 0 8px 0 0;
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--ink);
+}
+.cal-nav {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  font-size: 13px;
+  color: var(--muted);
+}
+.cal-nav span {
+  margin-right: 8px;
+}
+.cal-weekdays,
+.cal-week {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  border-top: 1px solid var(--border);
+}
+.cal-weekdays {
+  background: #fafafa;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.cal-weekdays span {
+  padding: 8px 10px;
+}
+.cal-day {
+  grid-row: 1 / -1;
+  padding: 6px 10px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.cal-day + .cal-day {
+  border-left: 1px solid var(--border);
+}
+.cal-day.past {
+  background: #fafafa;
+  color: var(--muted);
+  font-weight: 400;
+}
+.cal-day.today {
+  background: rgba(37, 189, 173, 0.08);
+  color: var(--brand-darker);
+  font-weight: 700;
+  box-shadow: inset 0 2px 0 var(--brand);
+}
+.cal-bar,
+.cal-more {
+  z-index: 1;
+  min-width: 0;
+  height: 22px;
+  padding: 0 8px;
+  border: 0;
+  font: inherit;
+  font-size: 12px;
+  line-height: 22px;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.cal-bar.new {
+  background: #e0f2fe;
+  color: #0369a1;
+}
+.cal-bar.confirmed {
+  background: #dcfce7;
+  color: #15803d;
+}
+/* Square where the booking runs on into the week before or after. */
+.cal-bar.starts {
+  margin-left: 4px;
+  border-radius: 6px 0 0 6px;
+}
+.cal-bar.ends {
+  margin-right: 4px;
+  border-radius: 0 6px 6px 0;
+}
+.cal-bar.starts.ends {
+  border-radius: 6px;
+}
+.cal-bar:hover {
+  box-shadow: inset 0 0 0 1px currentColor;
+}
+.cal-bar:focus-visible,
+.cal-more:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: -2px;
+}
+.cal-more {
+  background: none;
+  color: var(--muted);
+  font-weight: 600;
+}
+.cal-more:hover {
+  color: var(--ink);
+  text-decoration: underline;
+}
+/* Clears the sticky header when the calendar scrolls to the list. */
+.list-top {
+  scroll-margin-top: 72px;
+}
+
 /* Stats */
 .stats {
   display: grid;
@@ -912,6 +1036,36 @@ tr:last-child td {
   }
   .stat .num {
     font-size: 26px;
+  }
+  /* Seven columns of about 48px: the name alone, small. */
+  .cal-nav {
+    margin-left: 0;
+    width: 100%;
+  }
+  .cal-nav span {
+    margin-right: auto;
+  }
+  .cal-weekdays span,
+  .cal-day {
+    padding-left: 4px;
+    padding-right: 2px;
+    font-size: 11px;
+  }
+  .cal-bar,
+  .cal-more {
+    padding: 0 3px;
+    font-size: 10px;
+    text-overflow: clip;
+  }
+  .cal-bar.starts {
+    margin-left: 1px;
+  }
+  .cal-bar.ends {
+    margin-right: 1px;
+  }
+  .cal-time,
+  .cal-more-word {
+    display: none;
   }
   /* Stacked and centred, as the website's footer is on a phone. */
   .site-footer-inner {

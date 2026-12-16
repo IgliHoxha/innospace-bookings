@@ -30,7 +30,7 @@ function lastDay(from: string | undefined, to: string | undefined): YMD | null {
 }
 
 /** The "HH:mm" a booked value carries (the event room's), or "" for a bare date. */
-function timeOf(value: string | undefined): string {
+export function timeOf(value: string | undefined): string {
   return /^\d{4}-\d{2}-\d{2}T(\d{2}:\d{2})/.exec(value ?? "")?.[1] ?? "";
 }
 
@@ -84,6 +84,12 @@ export function formatDateRangeLong(
   if (t.y === f.y)
     return `${f.d} ${MONTHS[f.m - 1]} - ${t.d} ${MONTHS[t.m - 1]} ${f.y}`;
   return `${f.d} ${MONTHS[f.m - 1]} ${f.y} - ${t.d} ${MONTHS[t.m - 1]} ${t.y}`;
+}
+
+/** A day without its year, e.g. "14 Dec". */
+export function formatDayMonth(value: string | undefined): string {
+  const p = parseYMD(value);
+  return p ? `${p.d} ${MONTHS[p.m - 1].slice(0, 3)}` : "";
 }
 
 /** Today as "YYYY-MM-DD" in the local timezone, so call it client-side only. */

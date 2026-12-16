@@ -20,6 +20,7 @@ function pageOf(total: number, label = ""): BookingPage {
     page: 1,
     pageSize: 25,
     counts: { total, new: total, confirmed: 0, cancelled: 0, deleted: 0 },
+    upcoming: { today: "2026-10-12", bookings: [] },
   };
 }
 

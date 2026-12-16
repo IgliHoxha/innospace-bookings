@@ -12,8 +12,13 @@ import {
   type BookingPlan,
   type BookingStatus,
 } from "./types";
+import { zonedDay } from "./datetime";
 import { optionalEnv } from "./env-app";
 import { BOOKING_SORTS, type BookingSort, type SortDir } from "./sort";
+import type { Upcoming, UpcomingBooking } from "./upcoming";
+
+// The space's clock decides which day is today; the server runs in UTC.
+const ZONE = "Europe/Tirane";
 
 /** Where the SQLite file lives. Read lazily so tests can point it at a temp file. */
 function dbFile(): string {
@@ -288,6 +293,7 @@ export interface BookingPage {
   page: number; // 1-based
   pageSize: number;
   counts: BookingCounts; // global tallies for the stat boxes
+  upcoming: Upcoming; // the calendar above the list, whatever the filter or search
 }
 
 interface BookingQuery {
@@ -318,6 +324,23 @@ function bookingCounts(): BookingCounts {
     cancelled: Number(r.cancelled ?? 0),
     deleted: Number(r.deleted ?? 0),
   };
+}
+
+/** Every open booking that has not ended, for the calendar. */
+function upcomingBookings(): Upcoming {
+  const today = zonedDay(new Date(), ZONE).ymd;
+  const rows = prep(
+    `SELECT b.id, b.status, b.fullName, g.email, b.plan, b."from", b."to"
+     ${BOOKINGS_WITH_GUEST}
+     WHERE b.status IN ('new', 'confirmed')
+       AND MAX(IFNULL(SUBSTR(b."from", 1, 10), ''), IFNULL(SUBSTR(b."to", 1, 10), '')) >= ?
+     ORDER BY b."from", b.createdAt`,
+  ).all(today) as Row[];
+  const bookings = rows.map((r): UpcomingBooking => {
+    const { id, status, fullName, email, plan, from, to } = fromRow(r);
+    return { id, status, fullName, email, plan, from, to };
+  });
+  return { today, bookings };
 }
 
 /** Paginated, filtered, searchable, sortable list for the dashboard. */
@@ -369,7 +392,14 @@ export async function queryBookings(
     `${BOOKING_ROWS} ${whereSql} ${orderBy(q.sort, q.dir)} LIMIT ? OFFSET ?`,
   ).all(...params, pageSize, (page - 1) * pageSize) as Row[];
 
-  return { bookings: rows.map(fromRow), total, page, pageSize, counts };
+  return {
+    bookings: rows.map(fromRow),
+    total,
+    page,
+    pageSize,
+    counts,
+    upcoming: upcomingBookings(),
+  };
 }
 
 export async function createBooking(input: BookingInput): Promise<Booking> {

@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { BookingPage } from "@/lib/db";
 import { emailBodyText, type EmailStatus } from "@/lib/templates";
 import type { Booking, ContactInfo, Pricing } from "@/lib/types";
+import type { UpcomingBooking } from "@/lib/upcoming";
 import { markReviewAsked, purgeBookings, updateStatus } from "./api";
 import BookingsTable from "./BookingsTable";
 import ConfirmDialog from "./ConfirmDialog";
@@ -13,6 +14,7 @@ import ListControls from "./ListControls";
 import Pagination from "./Pagination";
 import type { RowAction } from "./row-actions";
 import Topbar from "./Topbar";
+import UpcomingCalendar from "./UpcomingCalendar";
 import { useBookingList } from "./useBookingList";
 
 /** A row action waiting on its yes/no prompt. */
@@ -45,7 +47,8 @@ export default function DashboardClient({
 }) {
   const list = useBookingList(initialData);
   const { filter, search, sort, page, loading, reload } = list;
-  const { bookings, counts, total } = list.data;
+  const { bookings, counts, total, upcoming } = list.data;
+  const listTop = useRef<HTMLDivElement>(null);
 
   // Permanent-delete selection (only used on the Deleted view).
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -64,6 +67,13 @@ export default function DashboardClient({
   }
   function setDraft(id: string, status: EmailStatus, value: string) {
     setDrafts((d) => ({ ...d, [id]: { ...d[id], [status]: value } }));
+  }
+
+  // By address first: it names one guest, and a search folds case for plain letters only (not "Ç").
+  function showInList(b: UpcomingBooking) {
+    list.setFilter("all");
+    list.setQuery(b.email || b.fullName || "");
+    listTop.current?.scrollIntoView({ behavior: "smooth" });
   }
 
   function ask(booking: Booking, action: RowAction) {
@@ -124,13 +134,17 @@ export default function DashboardClient({
           </p>
         </div>
 
-        <ListControls
-          counts={counts}
-          filter={filter}
-          onFilter={list.setFilter}
-          query={list.query}
-          onQuery={list.setQuery}
-        />
+        <UpcomingCalendar upcoming={upcoming} onPick={showInList} />
+
+        <div ref={listTop} className="list-top">
+          <ListControls
+            counts={counts}
+            filter={filter}
+            onFilter={list.setFilter}
+            query={list.query}
+            onQuery={list.setQuery}
+          />
+        </div>
 
         {filter === "deleted" && bookings.length > 0 && (
           <div className="bulk-bar">
