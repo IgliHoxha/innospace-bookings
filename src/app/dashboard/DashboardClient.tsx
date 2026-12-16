@@ -69,7 +69,7 @@ export default function DashboardClient({
     setDrafts((d) => ({ ...d, [id]: { ...d[id], [status]: value } }));
   }
 
-  // By address first: it names one guest, and a search folds case for plain letters only (not "Ç").
+  // By address first: it names one guest, where a name may be shared.
   function showInList(b: UpcomingBooking) {
     list.setFilter("all");
     list.setQuery(b.email || b.fullName || "");

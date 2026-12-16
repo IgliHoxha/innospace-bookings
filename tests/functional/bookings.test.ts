@@ -417,6 +417,20 @@ describe("GET /api/bookings (protected)", () => {
     ]);
   });
 
+  it("finds a name with a capital Ç or Ë, sent as the dashboard sends it", async () => {
+    await db.createBooking({ fullName: "Çelik Ënder" });
+    await db.createBooking({ fullName: "Bob" });
+    for (const q of ["çelik", "Ënder", "celik"]) {
+      const res = await route.GET(
+        makeRequest(`/api/bookings?${new URLSearchParams({ q })}`, {
+          token: sessionToken(),
+        }),
+      );
+      const body = (await res.json()) as { bookings: { fullName: string }[] };
+      expect(body.bookings.map((b) => b.fullName)).toEqual(["Çelik Ënder"]);
+    }
+  });
+
   it("totals each tab from its tally when there is no search", async () => {
     const made = [
       await db.createBooking({ fullName: "Ada" }),

@@ -14,6 +14,7 @@ import {
 } from "./types";
 import { zonedDay } from "./datetime";
 import { optionalEnv } from "./env-app";
+import { foldForSearch } from "./search";
 import { BOOKING_SORTS, type BookingSort, type SortDir } from "./sort";
 import type { Upcoming, UpcomingBooking } from "./upcoming";
 
@@ -189,6 +190,10 @@ function getDb(): Database.Database {
   const db = new Database(file);
   db.pragma("journal_mode = WAL");
   db.pragma("busy_timeout = 5000");
+  // SQLite's LOWER folds ASCII alone, which left "Ç" and "Ë" unfindable.
+  db.function("fold", { deterministic: true }, (text) =>
+    foldForSearch(String(text ?? "")),
+  );
   migrate(db);
   // Switched on only after migrating: a migration that rebuilds a table needs it off.
   db.pragma("foreign_keys = ON");
@@ -363,13 +368,11 @@ export async function queryBookings(
     params.push(filter);
   }
 
-  const search = (q.search ?? "").trim().toLowerCase();
+  const search = foldForSearch((q.search ?? "").trim());
   if (search) {
     const like = `%${search}%`;
     where.push(
-      "(" +
-        SEARCH_COLS.map((c) => `LOWER(IFNULL(${c}, '')) LIKE ?`).join(" OR ") +
-        ")",
+      "(" + SEARCH_COLS.map((c) => `fold(${c}) LIKE ?`).join(" OR ") + ")",
     );
     SEARCH_COLS.forEach(() => params.push(like));
   }

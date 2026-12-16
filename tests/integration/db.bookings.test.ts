@@ -756,6 +756,26 @@ describe("deleteBookings", () => {
   });
 });
 
+describe("queryBookings (search in Albanian)", () => {
+  it.each(["Çelik", "çelik", "ÇELIK", "celik", "ënder", "Ender"])(
+    "finds Çelik Ënder by %j",
+    async (search) => {
+      await db.createBooking(input({ fullName: "Çelik Ënder" }));
+      await db.createBooking(input({ fullName: "Bob", email: undefined }));
+      const { bookings, total } = await db.queryBookings({ search });
+      expect(bookings.map((b) => b.fullName)).toEqual(["Çelik Ënder"]);
+      expect(total).toBe(1);
+    },
+  );
+
+  it("finds a plain spelling by an accented one, and an accent in a note", async () => {
+    await db.createBooking(input({ fullName: "Celik", note: "DËSHIRA" }));
+    expect((await db.queryBookings({ search: "çelik" })).total).toBe(1);
+    expect((await db.queryBookings({ search: "dëshira" })).total).toBe(1);
+    expect((await db.queryBookings({ search: "çelo" })).total).toBe(0);
+  });
+});
+
 describe("queryBookings (upcoming)", () => {
   afterEach(() => vi.useRealTimers());
 
