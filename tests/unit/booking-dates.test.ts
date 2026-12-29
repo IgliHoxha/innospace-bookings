@@ -204,8 +204,7 @@ describe("bookingDatesError", () => {
     );
   });
 
-  it("holds an interview room booking to its maximum", () => {
-    const long = "An interview room booking is at most 3 hours.";
+  it("holds an interview room booking to no length", () => {
     expect(
       check("interview-room", "2026-10-13T09:00", "2026-10-13T12:00"),
     ).toBeNull();
@@ -213,8 +212,8 @@ describe("bookingDatesError", () => {
       check("interview-room", "2026-10-13T09:00", "2026-10-13T10:00"),
     ).toBeNull();
     expect(
-      check("interview-room", "2026-10-13T09:00", "2026-10-13T12:01"),
-    ).toBe(long);
+      check("interview-room", "2026-10-13T09:00", "2026-10-13T17:00"),
+    ).toBeNull();
     // Same-day and weekend bookings follow the room rules, not the Day Pass ones.
     expect(
       check("interview-room", "2026-10-12T11:00", "2026-10-12T13:00"),

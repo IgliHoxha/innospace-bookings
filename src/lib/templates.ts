@@ -18,7 +18,7 @@ const PLAN_META: Record<BookingPlan, { label: string; period: string }> = {
   "event-room": { label: "Event Room", period: "booking" },
   "interview-room": {
     label: "Interview Room",
-    period: "booking of up to 3 hours",
+    period: "hour",
   },
 };
 
