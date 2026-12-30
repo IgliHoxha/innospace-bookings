@@ -2,6 +2,7 @@
 import type { BookingPage } from "@/lib/db";
 import type { ListView } from "@/lib/list-view";
 import { PAGE_SIZE } from "@/lib/pagination";
+import type { SpaceOutcome } from "@/lib/scheduler";
 import type { BookingStatus } from "@/lib/types";
 
 function sendJson(
@@ -40,6 +41,17 @@ export function updateStatus(
   emailBody?: string,
 ): Promise<Response> {
   return sendJson(`/api/bookings/${id}`, "PATCH", { status, emailBody });
+}
+
+/** What the owner must be told about a status change: a refusal, or a space the scheduler could not hold or give back. Null when all went well. */
+export async function statusProblem(res: Response): Promise<string | null> {
+  const json = (await res.json().catch(() => null)) as {
+    ok?: boolean;
+    error?: string;
+    space?: SpaceOutcome;
+  } | null;
+  if (!json?.ok) return json?.error ?? "The booking could not be changed.";
+  return json.space?.kind === "failed" ? json.space.message : null;
 }
 
 export function markReviewAsked(

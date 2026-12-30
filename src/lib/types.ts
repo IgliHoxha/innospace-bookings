@@ -42,6 +42,8 @@ export interface Booking extends BookingInput {
   createdAt: string;
   status: BookingStatus;
   source?: string;
+  /** The space the scheduler holds for it, by name ("Booth 2"); unset when it holds none. */
+  space?: string;
   /** When the guest was asked for a review (ISO timestamp), on any booking of theirs. */
   reviewAskedAt?: string;
   /** When the automatic review email went out; kept even if the marker above is undone. */

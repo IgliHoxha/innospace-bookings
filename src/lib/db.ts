@@ -159,6 +159,12 @@ const MIGRATIONS: Migration[] = [
       `);
     },
   },
+  {
+    version: 7,
+    up: (db) => {
+      db.exec(`ALTER TABLE bookings ADD COLUMN space TEXT;`);
+    },
+  },
 ];
 
 /** The schema version this build expects: the highest migration defined. */
@@ -227,6 +233,7 @@ function fromRow(r: Row): Booking {
     from: s(r.from),
     to: s(r.to),
     note: s(r.note),
+    space: s(r.space),
     reviewAskedAt: s(r.reviewAskedAt),
     reviewEmailedAt: s(r.reviewEmailedAt),
   };
@@ -236,7 +243,7 @@ function fromRow(r: Row): Booking {
 const BOOKINGS_WITH_GUEST =
   "FROM bookings b LEFT JOIN guests g ON g.id = b.guestId";
 const BOOKING_ROWS = `SELECT b.id, b.createdAt, b.status, b.source, b.fullName,
-    g.email, b.phoneNumber, b.plan, b."from", b."to", b.note,
+    g.email, b.phoneNumber, b.plan, b."from", b."to", b.note, b.space,
     g.reviewAskedAt, g.reviewEmailedAt
   ${BOOKINGS_WITH_GUEST}`;
 
@@ -462,6 +469,15 @@ export async function updateBookingStatus(
     status,
     id,
   );
+  return res.changes === 0 ? null : findBooking(id);
+}
+
+/** Names the space the scheduler holds for a booking, or clears it with null. Null for a missing id. */
+export async function setBookingSpace(
+  id: string,
+  space: string | null,
+): Promise<Booking | null> {
+  const res = prep("UPDATE bookings SET space = ? WHERE id = ?").run(space, id);
   return res.changes === 0 ? null : findBooking(id);
 }
 

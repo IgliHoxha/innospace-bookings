@@ -726,6 +726,11 @@ tr:last-child td {
 .who small {
   color: var(--muted);
 }
+/* The booth or room the scheduler holds, under the plan it was booked as. */
+.plan small {
+  display: block;
+  color: var(--muted);
+}
 
 .badge {
   display: inline-block;

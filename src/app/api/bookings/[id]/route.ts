@@ -43,13 +43,19 @@ export async function PATCH(
     return jsonError("Invalid status.", 400);
   }
 
-  // Emails the customer on confirm/cancel; a failed email still answers 200.
+  // Emails the customer on confirm/cancel; a failed email or scheduler call still answers 200.
   const changed = await changeBookingStatus(
     id,
     status,
     typeof emailBody === "string" ? emailBody : undefined,
   );
   if (!changed) return jsonError("Not found.", 404);
+  // The scheduler has no booth or room free then, so nothing was confirmed or sent.
+  if (changed.refused) return jsonError(changed.refused, 409);
 
-  return NextResponse.json({ ok: true, booking: changed.booking });
+  return NextResponse.json({
+    ok: true,
+    booking: changed.booking,
+    space: changed.space,
+  });
 }

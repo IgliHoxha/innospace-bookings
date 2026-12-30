@@ -219,6 +219,7 @@ describe("cancelByGuest", () => {
       expect(result.changed).toEqual({
         booking: { ...b, status: "cancelled" },
         was,
+        space: { kind: "skipped" },
       });
       expect((await db.getBooking(b.id))?.status).toBe("cancelled");
     },

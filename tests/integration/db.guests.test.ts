@@ -276,6 +276,7 @@ describe("schema migration 4", () => {
         "to",
         "note",
         "guestId",
+        "space",
       ]);
       expect(columns("guests")).toEqual([
         "id",
@@ -463,12 +464,17 @@ describe("schema migration 6", () => {
       "bare",
       "full",
     ]);
+    // Version 7 added the one column since, empty on every row.
+    const [bookingsBefore, guestsBefore] = before as [object[], object[]];
     expect(
       raw((f) => [
         f.prepare("SELECT * FROM bookings ORDER BY id").all(),
         f.prepare("SELECT * FROM guests ORDER BY id").all(),
       ]),
-    ).toEqual(before);
+    ).toEqual([
+      bookingsBefore.map((row) => ({ ...row, space: null })),
+      guestsBefore,
+    ]);
     expect(await stored("full")).toEqual({
       id: "full",
       createdAt: "2026-06-30T10:00:00.000Z",
@@ -507,6 +513,7 @@ describe("schema migration 6", () => {
         "to",
         "note",
         "guestId",
+        "space",
       ]);
       expect(
         (

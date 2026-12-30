@@ -5,7 +5,12 @@ import type { BookingPage } from "@/lib/db";
 import { emailBodyText, type EmailStatus } from "@/lib/templates";
 import type { Booking, ContactInfo, Pricing } from "@/lib/types";
 import type { UpcomingBooking } from "@/lib/upcoming";
-import { markReviewAsked, purgeBookings, updateStatus } from "./api";
+import {
+  markReviewAsked,
+  purgeBookings,
+  statusProblem,
+  updateStatus,
+} from "./api";
 import BookingsTable from "./BookingsTable";
 import ConfirmDialog from "./ConfirmDialog";
 import CreatedBy from "./CreatedBy";
@@ -56,6 +61,8 @@ export default function DashboardClient({
   // Per-booking, per-status edited email bodies (id -> { confirmed?, cancelled? }).
   const [drafts, setDrafts] = useState<Record<string, EmailDrafts>>({});
   const [pending, setPending] = useState<PendingAction | null>(null);
+  // Why the last confirm or cancel did not go all the way, until the next one.
+  const [problem, setProblem] = useState<string | null>(null);
 
   // Reset the permanent-delete selection whenever the view changes.
   useEffect(() => {
@@ -83,7 +90,9 @@ export default function DashboardClient({
   }
 
   async function run({ booking, action, body }: PendingAction) {
-    await updateStatus(booking.id, action.status, body);
+    setProblem(null);
+    const res = await updateStatus(booking.id, action.status, body);
+    setProblem(await statusProblem(res));
     reload(); // re-sync the visible page and the stat counts
   }
 
@@ -135,6 +144,12 @@ export default function DashboardClient({
         </div>
 
         <UpcomingCalendar upcoming={upcoming} onPick={showInList} />
+
+        {problem && (
+          <p className="error" role="alert">
+            {problem}
+          </p>
+        )}
 
         <div ref={listTop} className="list-top">
           <ListControls

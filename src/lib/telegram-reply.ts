@@ -3,6 +3,7 @@ import { safeEqual } from "./auth";
 import { changeBookingStatus, type StatusChange } from "./booking-actions";
 import { getBooking } from "./db";
 import { optionalEnv } from "./env-app";
+import type { SpaceOutcome } from "./scheduler";
 import { REPLY_HINT, bookingIdIn, sendTelegramMessage } from "./telegram";
 import type { BookingStatus } from "./types";
 
@@ -34,10 +35,27 @@ export function replyStatus(text: string): ReplyStatus | null {
   return REPLIES.get(word) ?? null;
 }
 
+/** The line about the booking's booth or room on the scheduler, or null when there is nothing to say. */
+function spaceLine(space: SpaceOutcome): string | null {
+  if (space.kind === "reserved")
+    return `Reserved on the scheduler: ${space.space}.`;
+  if (space.kind === "released")
+    return "Its space on the scheduler was given back.";
+  return space.kind === "failed" ? space.message : null;
+}
+
 /** What the owner is told once a reply has been carried out. */
-export function changeAnswer({ booking, emailed }: StatusChange): string {
+export function changeAnswer({
+  booking,
+  emailed,
+  space,
+  refused,
+}: StatusChange): string {
   const who = booking.fullName?.trim() || booking.email || "the booking";
-  if (booking.status === "deleted") return `Deleted: ${who}`;
+  if (refused) return `Not confirmed: ${who}\n${refused}`;
+  const about = spaceLine(space);
+  const withSpace = (text: string) => (about ? `${text}\n${about}` : text);
+  if (booking.status === "deleted") return withSpace(`Deleted: ${who}`);
 
   const [done, email] =
     booking.status === "confirmed"
@@ -48,7 +66,7 @@ export function changeAnswer({ booking, emailed }: StatusChange): string {
     : emailed
       ? `The ${email} email was sent to ${booking.email}.`
       : `The ${email} email could not be sent.`;
-  return `${done}: ${who}\n${outcome}`;
+  return withSpace(`${done}: ${who}\n${outcome}`);
 }
 
 async function answerTo(text: string, alert: unknown): Promise<string | null> {

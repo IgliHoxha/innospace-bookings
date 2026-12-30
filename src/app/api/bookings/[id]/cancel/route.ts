@@ -3,7 +3,7 @@ import { cancelByGuest } from "@/lib/booking-actions";
 import { jsonError } from "@/lib/api-response";
 import { requireAllowedOrigin } from "@/lib/cors";
 import { isCancelToken } from "@/lib/guest-cancel";
-import { notifyGuestCancelled } from "@/lib/telegram";
+import { notifyGuestCancelled, sendTelegramMessage } from "@/lib/telegram";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -30,7 +30,13 @@ export async function POST(
 
   // A repeated click changed nothing, so it tells nobody.
   if (changed) {
-    after(() => notifyGuestCancelled(changed.booking, changed.was));
+    after(async () => {
+      await notifyGuestCancelled(changed.booking, changed.was);
+      // Nobody is at the dashboard for a guest's cancel, so a space still held is said here.
+      if (changed.space.kind === "failed") {
+        await sendTelegramMessage(changed.space.message);
+      }
+    });
   }
   return NextResponse.json({ ok: true, status: "cancelled" });
 }

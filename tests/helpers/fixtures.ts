@@ -13,3 +13,7 @@ export const BOT_TOKEN = "fixture-bot-token";
 export const BOT_CHAT = "-1001234";
 /** Dummy secret the Telegram webhook is registered with (TELEGRAM_WEBHOOK_SECRET). */
 export const WEBHOOK_SECRET = "fixture-webhook-secret";
+
+/** Where the tests' scheduler lives (SCHEDULER_API_URL) and the dummy key it knows this service by (SCHEDULER_API_KEY). */
+export const SCHEDULER_URL = "https://scheduler.example.test";
+export const SCHEDULER_KEY = "fixture-scheduler-key";

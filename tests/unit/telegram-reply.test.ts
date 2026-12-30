@@ -80,8 +80,57 @@ describe("changeAnswer", () => {
     ...over,
   });
 
+  it("adds what the scheduler did about a booth or room", () => {
+    const sent = "The confirmation email was sent to ada@example.com.";
+    expect(
+      changeAnswer({
+        booking: booking({ space: "Booth 2" }),
+        emailed: true,
+        space: { kind: "reserved", space: "Booth 2" },
+      }),
+    ).toBe(
+      `Confirmed: Ada Lovelace\n${sent}\nReserved on the scheduler: Booth 2.`,
+    );
+    expect(
+      changeAnswer({
+        booking: booking({}),
+        emailed: true,
+        space: { kind: "failed", message: "Reserve it there by hand." },
+      }),
+    ).toBe(`Confirmed: Ada Lovelace\n${sent}\nReserve it there by hand.`);
+    expect(
+      changeAnswer({
+        booking: booking({ status: "deleted" }),
+        emailed: false,
+        space: { kind: "released" },
+      }),
+    ).toBe("Deleted: Ada Lovelace\nIts space on the scheduler was given back.");
+  });
+
+  it("says nothing was confirmed when the scheduler refused", () => {
+    expect(
+      changeAnswer({
+        booking: booking({ status: "new" }),
+        emailed: false,
+        space: {
+          kind: "taken",
+          message: "Meeting Room is already reserved at that time.",
+        },
+        refused: "Meeting Room is already reserved at that time.",
+      }),
+    ).toBe(
+      "Not confirmed: Ada Lovelace\nMeeting Room is already reserved at that time.",
+    );
+  });
+
   it("says a confirmation went out, and to whom", () => {
-    expect(changeAnswer({ booking: booking({}), emailed: true })).toBe(
+    expect(
+      changeAnswer({
+        booking: booking({}),
+        emailed: true,
+        space: { kind: "skipped" },
+      }),
+    ).toBe(
       "Confirmed: Ada Lovelace\nThe confirmation email was sent to ada@example.com.",
     );
   });
@@ -91,6 +140,7 @@ describe("changeAnswer", () => {
       changeAnswer({
         booking: booking({ status: "cancelled" }),
         emailed: true,
+        space: { kind: "skipped" },
       }),
     ).toBe(
       "Cancelled: Ada Lovelace\nThe cancellation email was sent to ada@example.com.",
@@ -98,13 +148,20 @@ describe("changeAnswer", () => {
   });
 
   it("admits when the email did not go out", () => {
-    expect(changeAnswer({ booking: booking({}), emailed: false })).toBe(
+    expect(
+      changeAnswer({
+        booking: booking({}),
+        emailed: false,
+        space: { kind: "skipped" },
+      }),
+    ).toBe(
       "Confirmed: Ada Lovelace\nThe confirmation email could not be sent.",
     );
     expect(
       changeAnswer({
         booking: booking({ status: "cancelled" }),
         emailed: false,
+        space: { kind: "skipped" },
       }),
     ).toBe(
       "Cancelled: Ada Lovelace\nThe cancellation email could not be sent.",
@@ -113,7 +170,11 @@ describe("changeAnswer", () => {
 
   it("explains that a booking with no address gets no email", () => {
     expect(
-      changeAnswer({ booking: booking({ email: undefined }), emailed: false }),
+      changeAnswer({
+        booking: booking({ email: undefined }),
+        emailed: false,
+        space: { kind: "skipped" },
+      }),
     ).toBe(
       "Confirmed: Ada Lovelace\nNo email was sent, because the booking has no email address.",
     );
@@ -121,7 +182,11 @@ describe("changeAnswer", () => {
 
   it("mentions no email for a delete, which never sends one", () => {
     expect(
-      changeAnswer({ booking: booking({ status: "deleted" }), emailed: false }),
+      changeAnswer({
+        booking: booking({ status: "deleted" }),
+        emailed: false,
+        space: { kind: "skipped" },
+      }),
     ).toBe("Deleted: Ada Lovelace");
   });
 
@@ -130,6 +195,7 @@ describe("changeAnswer", () => {
       changeAnswer({
         booking: booking({ status: "deleted", fullName: "  " }),
         emailed: false,
+        space: { kind: "skipped" },
       }),
     ).toBe("Deleted: ada@example.com");
     expect(
@@ -140,6 +206,7 @@ describe("changeAnswer", () => {
           email: undefined,
         }),
         emailed: false,
+        space: { kind: "skipped" },
       }),
     ).toBe("Deleted: the booking");
   });

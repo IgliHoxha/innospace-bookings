@@ -110,7 +110,10 @@ export default function BookingsTable({
                 </small>
               )}
             </td>
-            <td>{b.plan ? bookingTypeLabel(b) : "-"}</td>
+            <td className="plan">
+              {b.plan ? bookingTypeLabel(b) : "-"}
+              {b.space && <small>{b.space}</small>}
+            </td>
             <td>
               <DateRange from={b.from} to={b.to} />
             </td>
