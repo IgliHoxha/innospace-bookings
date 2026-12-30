@@ -173,6 +173,29 @@ describe("POST /api/bookings (date rules)", () => {
     expect(await total()).toBe(0);
   });
 
+  it.each(["call-booth", "interview-room"])(
+    "400s a %s booking longer than three hours",
+    async (plan) => {
+      const long = await post({
+        ...good,
+        plan,
+        from: "2026-10-13T09:00",
+        to: "2026-10-13T12:30",
+      });
+      expect(long.status).toBe(400);
+      expect((await long.json()).error).toContain("at most 3 hours");
+      expect(await total()).toBe(0);
+
+      const whole = await post({
+        ...good,
+        plan,
+        from: "2026-10-13T09:00",
+        to: "2026-10-13T12:00",
+      });
+      expect(whole.status).toBe(201);
+    },
+  );
+
   it("400s a room booking shorter than the minimum or already begun", async () => {
     const room = { ...good, plan: "event-room" };
     const short = await post({

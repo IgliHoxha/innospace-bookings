@@ -15,6 +15,7 @@ const MON_MORNING = tirana("2026-10-12T10:30");
 
 const EARLIEST = /earliest start date is/;
 const WEEKDAYS = /only be booked for weekdays/;
+const TOO_LONG = "A call booth or interview room booking is at most 3 hours.";
 
 describe("earliestBookableDay", () => {
   it.each([
@@ -204,7 +205,7 @@ describe("bookingDatesError", () => {
     );
   });
 
-  it("holds an interview room booking to no length", () => {
+  it("holds an interview room booking to its maximum", () => {
     expect(
       check("interview-room", "2026-10-13T09:00", "2026-10-13T12:00"),
     ).toBeNull();
@@ -212,8 +213,11 @@ describe("bookingDatesError", () => {
       check("interview-room", "2026-10-13T09:00", "2026-10-13T10:00"),
     ).toBeNull();
     expect(
-      check("interview-room", "2026-10-13T09:00", "2026-10-13T17:00"),
-    ).toBeNull();
+      check("interview-room", "2026-10-13T09:00", "2026-10-13T12:01"),
+    ).toBe(TOO_LONG);
+    expect(
+      check("interview-room", "2026-10-13T09:00", "2026-10-14T09:00"),
+    ).toBe(TOO_LONG);
     // Same-day and weekend bookings follow the room rules, not the Day Pass ones.
     expect(
       check("interview-room", "2026-10-12T11:00", "2026-10-12T13:00"),
@@ -228,8 +232,13 @@ describe("bookingDatesError", () => {
       check("call-booth", "2026-10-13T09:00", "2026-10-13T09:30"),
     ).toBeNull();
     expect(
-      check("call-booth", "2026-10-12T11:00", "2026-10-12T18:00"),
+      check("call-booth", "2026-10-12T11:00", "2026-10-12T14:00"),
     ).toBeNull();
+    expect(check("call-booth", "2026-10-12T11:00", "2026-10-12T14:01")).toBe(
+      TOO_LONG,
+    );
+    // A range of whole days carries no hours to measure.
+    expect(check("call-booth", "2026-10-13", "2026-10-14")).toBeNull();
     expect(check("call-booth", "2026-10-13T10:00", "2026-10-13T09:00")).toBe(
       "The end date cannot be before the start date.",
     );
