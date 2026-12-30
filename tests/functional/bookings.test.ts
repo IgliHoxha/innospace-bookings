@@ -196,6 +196,38 @@ describe("POST /api/bookings (date rules)", () => {
     },
   );
 
+  it.each(["call-booth", "interview-room", "event-room"])(
+    "400s a timed %s booking outside the staffed hours",
+    async (plan) => {
+      const early = await post({
+        ...good,
+        plan,
+        from: "2026-10-13T08:00",
+        to: "2026-10-13T11:00",
+      });
+      expect(early.status).toBe(400);
+      expect((await early.json()).error).toContain("between 09:00 and 19:00");
+
+      const late = await post({
+        ...good,
+        plan,
+        from: "2026-10-13T16:30",
+        to: "2026-10-13T19:30",
+      });
+      expect(late.status).toBe(400);
+      expect((await late.json()).error).toContain("between 09:00 and 19:00");
+      expect(await total()).toBe(0);
+
+      const closing = await post({
+        ...good,
+        plan,
+        from: "2026-10-13T16:00",
+        to: "2026-10-13T19:00",
+      });
+      expect(closing.status).toBe(201);
+    },
+  );
+
   it("400s a room booking shorter than the minimum or already begun", async () => {
     const room = { ...good, plan: "event-room" };
     const short = await post({

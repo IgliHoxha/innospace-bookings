@@ -16,6 +16,7 @@ const MON_MORNING = tirana("2026-10-12T10:30");
 const EARLIEST = /earliest start date is/;
 const WEEKDAYS = /only be booked for weekdays/;
 const TOO_LONG = "A call booth or interview room booking is at most 3 hours.";
+const CLOSED = "A booking by the hour starts and ends between 09:00 and 19:00.";
 
 describe("earliestBookableDay", () => {
   it.each([
@@ -241,6 +242,37 @@ describe("bookingDatesError", () => {
     expect(check("call-booth", "2026-10-13", "2026-10-14")).toBeNull();
     expect(check("call-booth", "2026-10-13T10:00", "2026-10-13T09:00")).toBe(
       "The end date cannot be before the start date.",
+    );
+  });
+
+  it.each(["call-booth", "interview-room", "event-room"] as const)(
+    "keeps a timed %s booking inside the staffed hours",
+    (plan) => {
+      // Opening and closing time themselves are inside.
+      expect(check(plan, "2026-10-13T09:00", "2026-10-13T12:00")).toBeNull();
+      expect(check(plan, "2026-10-13T16:00", "2026-10-13T19:00")).toBeNull();
+      expect(check(plan, "2026-10-13T08:55", "2026-10-13T11:55")).toBe(CLOSED);
+      expect(check(plan, "2026-10-13T16:05", "2026-10-13T19:05")).toBe(CLOSED);
+      expect(check(plan, "2026-10-13T20:00", "2026-10-13T23:00")).toBe(CLOSED);
+    },
+  );
+
+  it("checks a timed start sent alone, which is its own end", () => {
+    expect(check("call-booth", "2026-10-13T07:00")).toBe(CLOSED);
+    expect(check("call-booth", "2026-10-13T10:00")).toBeNull();
+  });
+
+  it("reads no hours off a booking of whole days", () => {
+    expect(check("event-room", "2026-10-13", "2026-10-13")).toBeNull();
+    expect(check("weekly-pass", "2026-10-13", "2026-10-20")).toBeNull();
+  });
+
+  it("names the room's own rule before the hours", () => {
+    expect(check("event-room", "2026-10-13T18:00", "2026-10-13T20:00")).toBe(
+      "An hourly booking is at least 3 hours.",
+    );
+    expect(check("call-booth", "2026-10-13T18:00", "2026-10-13T22:00")).toBe(
+      TOO_LONG,
     );
   });
 

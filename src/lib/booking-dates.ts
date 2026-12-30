@@ -16,6 +16,10 @@ export const MIN_ROOM_HOURS = 3;
 /** The longest booking of a call booth or the interview room. */
 export const MAX_SMALL_ROOM_HOURS = 3;
 
+/** The staffed hours, 09:00 to 19:00, as minutes of the day: a timed booking stays inside them. */
+export const OPEN_MINUTE = 9 * 60;
+export const CLOSE_MINUTE = 19 * 60;
+
 /** What the form allowed minutes ago still passes: clocks drift and the machine takes seconds to wake. */
 export const DATE_GRACE_MS = 10 * 60 * 1000;
 
@@ -48,6 +52,14 @@ function parse(value: string | undefined): Moment | null {
 const weekday = (at: number) => new Date(at).getUTCDay();
 
 const isWeekend = (moment: Moment) => [0, 6].includes(weekday(moment.at));
+
+// A bare date has no hour to be outside the staffed ones.
+function isOpenAt(moment: Moment): boolean {
+  if (!moment.timed) return true;
+  const at = new Date(moment.at);
+  const minute = at.getUTCHours() * 60 + at.getUTCMinutes();
+  return minute >= OPEN_MINUTE && minute <= CLOSE_MINUTE;
+}
 
 // The website's rule: today before the cutoff, else the next working day and its 17:00 cutoff.
 function daysToFirstBookableDay(
@@ -119,5 +131,7 @@ export function bookingDatesError(
     end.at - start.at > MAX_SMALL_ROOM_HOURS * HOUR_MS
   )
     return `A call booth or interview room booking is at most ${MAX_SMALL_ROOM_HOURS} hours.`;
+  if (!(isOpenAt(start) && isOpenAt(end)))
+    return "A booking by the hour starts and ends between 09:00 and 19:00.";
   return null;
 }
