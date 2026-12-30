@@ -223,6 +223,18 @@ describe("bookingDatesError", () => {
     ).toBeNull();
   });
 
+  it("books a call booth like the interview room", () => {
+    expect(
+      check("call-booth", "2026-10-13T09:00", "2026-10-13T09:30"),
+    ).toBeNull();
+    expect(
+      check("call-booth", "2026-10-12T11:00", "2026-10-12T18:00"),
+    ).toBeNull();
+    expect(check("call-booth", "2026-10-13T10:00", "2026-10-13T09:00")).toBe(
+      "The end date cannot be before the start date.",
+    );
+  });
+
   it("accepts seconds on a timed value", () => {
     expect(
       check("event-room", "2026-10-13T09:00:00", "2026-10-13T12:00:00.000"),

@@ -23,6 +23,7 @@ describe("booking enums", () => {
       "monthly-pass",
       "event-room",
       "interview-room",
+      "call-booth",
     ]);
   });
 });

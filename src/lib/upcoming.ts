@@ -47,7 +47,7 @@ export interface CalendarPage {
 }
 
 const DAY_MS = 86_400_000;
-const ROOMS = ["event-room", "interview-room"];
+const ROOMS = ["event-room", "interview-room", "call-booth"];
 
 /** Days since 1970 of a "YYYY-MM-DD..." value, or null when it names no real day. */
 function dayNumber(value: string | undefined): number | null {

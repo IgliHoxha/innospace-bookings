@@ -66,6 +66,14 @@ describe("POST /api/bookings (public)", () => {
     expect((await db.getBooking("old"))?.fullName).toBe("Earlier");
   });
 
+  it("201s a call-booth booking on a database older than that plan", async () => {
+    version5File([{ id: "old", plan: "weekly-pass", fullName: "Earlier" }]);
+    const res = await post({ ...good, plan: "call-booth" });
+    expect(res.status).toBe(201);
+    const { id } = (await res.json()) as { id: string };
+    expect((await db.getBooking(id))?.plan).toBe("call-booth");
+  });
+
   it("201s a valid submission and stores it", async () => {
     const res = await post(good);
     expect(res.status).toBe(201);

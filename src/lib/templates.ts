@@ -16,10 +16,8 @@ const PLAN_META: Record<BookingPlan, { label: string; period: string }> = {
   "weekly-pass": { label: "Weekly Pass", period: "week" },
   "monthly-pass": { label: "Monthly Pass", period: "month" },
   "event-room": { label: "Event Room", period: "booking" },
-  "interview-room": {
-    label: "Interview Room",
-    period: "hour",
-  },
+  "interview-room": { label: "Interview Room", period: "hour" },
+  "call-booth": { label: "Call Booth", period: "hour" },
 };
 
 /** The mailer links a number after this label to WhatsApp instead of the dialler. */

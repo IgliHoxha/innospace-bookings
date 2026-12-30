@@ -137,6 +137,16 @@ describe("priceLineFor", () => {
     ).toBe("The Interview Room rate is 1,500 Lek per hour.");
   });
 
+  it("prices the call booth per hour", () => {
+    const booth: Booking = { ...base, plan: "call-booth" };
+    expect(
+      t.priceLineFor(booth, {
+        currency: "Lek",
+        plans: { "call-booth": "1,500" },
+      }),
+    ).toBe("The Call Booth rate is 1,500 Lek per hour.");
+  });
+
   it("prices the event room by hour and/or day, else null", () => {
     const evt: Booking = { ...base, plan: "event-room" };
     expect(

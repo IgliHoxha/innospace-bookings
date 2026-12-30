@@ -20,6 +20,7 @@ export const BOOKING_PLANS = [
   "monthly-pass",
   "event-room",
   "interview-room",
+  "call-booth",
 ] as const;
 
 export type BookingPlan = (typeof BOOKING_PLANS)[number];
