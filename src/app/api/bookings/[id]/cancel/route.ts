@@ -1,5 +1,5 @@
 import { after, NextRequest, NextResponse } from "next/server";
-import { cancelByGuest, confirmGuestCancel } from "@/lib/booking-actions";
+import { cancelByGuest, confirmCancel } from "@/lib/booking-actions";
 import { jsonError } from "@/lib/api-response";
 import { requireAllowedOrigin } from "@/lib/cors";
 import { isCancelToken } from "@/lib/guest-cancel";
@@ -33,7 +33,7 @@ export async function POST(
     after(async () => {
       // The guest's receipt and the owner's notice: neither throws, so one cannot fail the other.
       await Promise.all([
-        confirmGuestCancel(changed.booking),
+        confirmCancel(changed.booking),
         notifyGuestCancelled(changed.booking, changed.was),
       ]);
       // Nobody is at the dashboard for a guest's cancel, so a space still held is said here.

@@ -8,7 +8,7 @@ import {
 import {
   sendBookingReceivedEmail,
   sendCustomerStatusEmail,
-  sendGuestCancelledEmail,
+  sendCancelNoticeEmail,
 } from "./email";
 import { getContactFromEnv } from "./env-app";
 import { guestCancelState, type GuestCancelState } from "./guest-cancel";
@@ -18,7 +18,7 @@ import {
   reserveSpace,
   type SpaceOutcome,
 } from "./scheduler";
-import { dailyLimitBody } from "./templates";
+import { dailyLimitBody, type CancelledBy } from "./templates";
 import type { Booking, BookingStatus } from "./types";
 
 export interface StatusChange {
@@ -136,17 +136,20 @@ export async function cancelByGuest(
   };
 }
 
-/** Emails the guest a receipt for their own cancel. Never throws: it runs behind a response. */
-export async function confirmGuestCancel(booking: Booking): Promise<boolean> {
+/** Emails the guest that the booking is cancelled, as their own act or an admin's. Never throws: it runs behind a response. */
+export async function confirmCancel(
+  booking: Booking,
+  by: CancelledBy = "guest",
+): Promise<boolean> {
   try {
-    return await sendGuestCancelledEmail(booking);
+    return await sendCancelNoticeEmail(booking, by);
   } catch (err) {
-    console.error("[bookings] guest cancel email failed:", err);
+    console.error("[bookings] cancel notice failed:", err);
     return false;
   }
 }
 
-/** The scheduler cancelled the space itself, so the booking follows: no call back and no email, the scheduler sent its own. Null when nothing changed. */
+/** The scheduler cancelled the space itself, so the booking follows with no call back; the caller sends the notice. Null when nothing changed. */
 export async function cancelByScheduler(id: string): Promise<Booking | null> {
   const before = await getBooking(id);
   // Only a confirmed booking of a space holds anything over there.

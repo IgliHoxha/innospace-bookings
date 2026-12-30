@@ -1136,11 +1136,11 @@ describe("a filled button in Gmail's dark mode", () => {
   });
 });
 
-describe("sendGuestCancelledEmail", () => {
+describe("sendCancelNoticeEmail", () => {
   const CANCELLED: Booking = { ...BOOKING, status: "cancelled" };
 
   it("sends the guest a receipt for their own cancel", async () => {
-    expect(await email.sendGuestCancelledEmail(CANCELLED)).toBe(true);
+    expect(await email.sendCancelNoticeEmail(CANCELLED)).toBe(true);
     expect(send).toHaveBeenCalledTimes(1);
     const mail = send.mock.calls[0][0];
     expect(mail.from).toBe(SENDER);
@@ -1155,7 +1155,7 @@ describe("sendGuestCancelledEmail", () => {
   });
 
   it("shows what was cancelled, its status on a red ground where a pending one is amber", async () => {
-    await email.sendGuestCancelledEmail(CANCELLED);
+    await email.sendCancelNoticeEmail(CANCELLED);
     const html = htmlOf();
     expect(html).toContain("Booking:</span> <strong>Day Pass</strong>");
     expect(html).toContain("Dates:</span> <strong>1 July 2026</strong>");
@@ -1170,13 +1170,13 @@ describe("sendGuestCancelledEmail", () => {
   });
 
   it("reads red, like every cancellation", async () => {
-    await email.sendGuestCancelledEmail(CANCELLED);
+    await email.sendCancelNoticeEmail(CANCELLED);
     expect(htmlOf()).toContain('background:#b91c1c">&nbsp;</div>');
     expect(htmlOf()).toContain("color:#b91c1c;font-size:22px");
   });
 
   it("offers nothing more to do: no cancel button and no calendar entry", async () => {
-    await email.sendGuestCancelledEmail(CANCELLED);
+    await email.sendCancelNoticeEmail(CANCELLED);
     expect(htmlOf()).not.toContain("/cancel/");
     expect(htmlOf()).not.toContain("Cancel this booking");
     expect(htmlOf()).not.toContain("Add to Google Calendar");
@@ -1184,7 +1184,7 @@ describe("sendGuestCancelledEmail", () => {
   });
 
   it("puts the summary between the opening line and the sign-off", async () => {
-    await email.sendGuestCancelledEmail(CANCELLED);
+    await email.sendCancelNoticeEmail(CANCELLED);
     const html = htmlOf();
     const at = (text: string) => html.indexOf(text);
     expect(at("As you asked")).toBeLessThan(at("Status:"));
@@ -1193,7 +1193,7 @@ describe("sendGuestCancelledEmail", () => {
   });
 
   it("carries a preview line of its own, before the logo", async () => {
-    await email.sendGuestCancelledEmail(CANCELLED);
+    await email.sendCancelNoticeEmail(CANCELLED);
     const html = htmlOf();
     expect(html).toContain("You cancelled this booking yourself");
     expect(html.indexOf("You cancelled this booking yourself")).toBeLessThan(
@@ -1203,7 +1203,7 @@ describe("sendGuestCancelledEmail", () => {
 
   it("trims the address it sends to and sets the reply address", async () => {
     vi.stubEnv("EMAIL_REPLY_TO", "hello@innospacetirana.com");
-    await email.sendGuestCancelledEmail({
+    await email.sendCancelNoticeEmail({
       ...CANCELLED,
       email: "  ada@example.com ",
     });
@@ -1213,10 +1213,10 @@ describe("sendGuestCancelledEmail", () => {
 
   it("sends nothing to a booking with no address", async () => {
     expect(
-      await email.sendGuestCancelledEmail({ ...CANCELLED, email: undefined }),
+      await email.sendCancelNoticeEmail({ ...CANCELLED, email: undefined }),
     ).toBe(false);
     expect(
-      await email.sendGuestCancelledEmail({ ...CANCELLED, email: " " }),
+      await email.sendCancelNoticeEmail({ ...CANCELLED, email: " " }),
     ).toBe(false);
     expect(send).not.toHaveBeenCalled();
   });
@@ -1224,7 +1224,7 @@ describe("sendGuestCancelledEmail", () => {
   it("sends nothing, and warns nobody, while the mail key is unset", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     vi.stubEnv("RESEND_API_KEY", "");
-    expect(await email.sendGuestCancelledEmail(CANCELLED)).toBe(false);
+    expect(await email.sendCancelNoticeEmail(CANCELLED)).toBe(false);
     expect(send).not.toHaveBeenCalled();
     expect(warn).not.toHaveBeenCalled();
     warn.mockRestore();
@@ -1233,17 +1233,50 @@ describe("sendGuestCancelledEmail", () => {
   it("reports a receipt Resend rejected as not sent", async () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     send.mockResolvedValueOnce({ data: null, error: { message: "bounced" } });
-    expect(await email.sendGuestCancelledEmail(CANCELLED)).toBe(false);
+    expect(await email.sendCancelNoticeEmail(CANCELLED)).toBe(false);
     expect(log).toHaveBeenCalledTimes(1);
     log.mockRestore();
   });
 
   it("escapes a name that carries markup", async () => {
-    await email.sendGuestCancelledEmail({
+    await email.sendCancelNoticeEmail({
       ...CANCELLED,
       fullName: "<b>Ada</b> Lovelace",
     });
     expect(htmlOf()).not.toContain("<b>Ada</b>");
     expect(htmlOf()).toContain("&lt;b&gt;Ada&lt;/b&gt;");
+  });
+});
+
+describe("sendCancelNoticeEmail for a cancel an admin made", () => {
+  const CANCELLED: Booking = { ...BOOKING, status: "cancelled" };
+
+  it("apologises where the guest's own receipt says 'As you asked'", async () => {
+    expect(await email.sendCancelNoticeEmail(CANCELLED, "admin")).toBe(true);
+    const mail = send.mock.calls[0][0];
+    expect(mail.to).toEqual(["ada@example.com"]);
+    expect(mail.subject).toBe(
+      "Your Day Pass booking for 1 July 2026 is cancelled",
+    );
+    expect(mail.html).toContain("Booking cancelled");
+    expect(mail.html).toContain(
+      "We are sorry to let you know that your booking at",
+    );
+    expect(mail.html).toContain("We apologise for the inconvenience.");
+    expect(mail.html).toContain("We are sorry that we had to cancel");
+    expect(mail.html).not.toContain("As you asked");
+    expect(mail.html).not.toContain("yourself");
+    expect(mail.html).not.toContain("fully booked");
+  });
+
+  it("carries the same summary and nothing more to do", async () => {
+    await email.sendCancelNoticeEmail(CANCELLED, "admin");
+    const html = htmlOf();
+    expect(html).toContain("Booking:</span> <strong>Day Pass</strong>");
+    expect(html).toMatch(
+      /Status:<\/span> <span [^>]*background:#fee2e2;color:#b91c1c[^>]*>Cancelled</,
+    );
+    expect(html).not.toContain("/cancel/");
+    expect(attachmentsOf()).toBeUndefined();
   });
 });

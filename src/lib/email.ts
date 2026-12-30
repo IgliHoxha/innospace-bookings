@@ -35,12 +35,13 @@ import {
   emailHeading,
   emailPreheader,
   emailSubject,
-  guestCancelledPreheader,
-  guestCancelledSubject,
-  guestCancelledText,
+  cancelNoticePreheader,
+  cancelNoticeSubject,
+  cancelNoticeText,
   receivedEmailPreheader,
   receivedEmailSubject,
   receivedEmailText,
+  type CancelledBy,
   type EmailStatus,
 } from "./templates";
 
@@ -376,9 +377,10 @@ export async function sendBookingReceivedEmail(
   });
 }
 
-/** A receipt for the guest's own cancel: no button, since nothing is left to cancel. True only when accepted. */
-export async function sendGuestCancelledEmail(
+/** Tells the guest a booking is cancelled, as their own act or an admin's: no button, nothing is left to cancel. True only when accepted. */
+export async function sendCancelNoticeEmail(
   booking: Booking,
+  by: CancelledBy = "guest",
 ): Promise<boolean> {
   const to = booking.email?.trim();
   // Checked first: client() would warn on every cancel while email is off.
@@ -387,11 +389,11 @@ export async function sendGuestCancelledEmail(
   if (!resend) return false;
 
   const contact = getContactFromEnv();
-  const text = guestCancelledText(booking, contact);
+  const text = cancelNoticeText(booking, contact, by);
 
-  return deliver(resend, "guest cancel email", {
+  return deliver(resend, "cancel notice", {
     to,
-    subject: guestCancelledSubject(booking),
+    subject: cancelNoticeSubject(booking),
     html: shell({
       accent: RED,
       heading: emailHeading("cancelled"),
@@ -402,7 +404,7 @@ export async function sendGuestCancelledEmail(
         textToHtml(text.signOff),
       ].join(""),
       contact,
-      preheader: guestCancelledPreheader(booking, contact),
+      preheader: cancelNoticePreheader(booking, contact, by),
     }),
   });
 }

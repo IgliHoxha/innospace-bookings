@@ -8,6 +8,7 @@ import { SEND_URL, stubTelegram } from "../helpers/telegram";
 
 vi.mock("@/lib/email", () => ({
   sendCustomerStatusEmail: vi.fn().mockResolvedValue(true),
+  sendCancelNoticeEmail: vi.fn().mockResolvedValue(true),
 }));
 
 type Route = typeof import("@/app/api/scheduler/cancel/[id]/route");
@@ -24,6 +25,7 @@ beforeEach(async () => {
   resetApp();
   db = await import("@/lib/db");
   email = await import("@/lib/email");
+  vi.mocked(email.sendCancelNoticeEmail).mockClear();
   route = await import("@/app/api/scheduler/cancel/[id]/route");
   byId = await import("@/app/api/bookings/[id]/route");
   // Monday 11 January 2027, 10:30 in Tirana.
@@ -133,15 +135,73 @@ describe("POST /api/scheduler/cancel/[id]", () => {
     expect(after?.space).toBeUndefined();
   });
 
-  it("does not call the scheduler back, and emails the guest nothing", async () => {
+  it("does not call the scheduler back", async () => {
     const fetchMock = stubBoth();
     const id = await confirmed();
     const before = schedulerCalls(fetchMock).length;
-    vi.mocked(email.sendCustomerStatusEmail).mockClear();
 
     await call(id);
     expect(schedulerCalls(fetchMock)).toHaveLength(before);
-    expect(email.sendCustomerStatusEmail).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [{ by: "guest" }, "guest"],
+    [{ by: "admin" }, "admin"],
+    [{}, "admin"],
+    ["not json at all", "admin"],
+  ])(
+    "emails the guest this service's own notice beside the scheduler's, given %j",
+    async (body, by) => {
+      stubBoth();
+      const id = await confirmed();
+      vi.mocked(email.sendCustomerStatusEmail).mockClear();
+
+      await call(id, body);
+      expect(email.sendCancelNoticeEmail).toHaveBeenCalledTimes(1);
+      const [booking, who] = vi.mocked(email.sendCancelNoticeEmail).mock
+        .calls[0];
+      expect(booking).toMatchObject({
+        id,
+        email: "ada@example.com",
+        status: "cancelled",
+      });
+      expect(who).toBe(by);
+      // The dashboard's "fully booked" cancellation is not this one.
+      expect(email.sendCustomerStatusEmail).not.toHaveBeenCalled();
+    },
+  );
+
+  it("sends the notice behind the response, so the scheduler never waits on the mailer", async () => {
+    stubBoth();
+    const id = await confirmed();
+    const res = await route.POST(
+      makeRequest(`/api/scheduler/cancel/${id}`, {
+        method: "POST",
+        body: { by: "guest" },
+        headers: KEY,
+      }),
+      params({ id }),
+    );
+    expect(res.status).toBe(200);
+    expect(email.sendCancelNoticeEmail).not.toHaveBeenCalled();
+    await afterResponse();
+    expect(email.sendCancelNoticeEmail).toHaveBeenCalledTimes(1);
+  });
+
+  it("still cancels and still tells the owner when the mailer fails", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const fetchMock = stubBoth();
+    const id = await confirmed();
+    vi.mocked(email.sendCancelNoticeEmail).mockRejectedValueOnce(
+      new Error("network down"),
+    );
+
+    const res = await call(id);
+    expect(res.status).toBe(200);
+    expect((await db.getBooking(id))?.status).toBe("cancelled");
+    expect(telegramTexts(fetchMock).pop()).toContain(
+      "Cancelled on the scheduler by the guest",
+    );
   });
 
   it.each([
@@ -171,6 +231,7 @@ describe("POST /api/scheduler/cancel/[id]", () => {
     expect(again.status).toBe(200);
     expect(await again.json()).toEqual({ ok: true, cancelled: false });
     expect(telegramTexts(fetchMock)).toHaveLength(told);
+    expect(email.sendCancelNoticeEmail).toHaveBeenCalledTimes(1);
   });
 
   it("leaves alone a booking that is new, deleted, unknown or not a space", async () => {
@@ -197,6 +258,7 @@ describe("POST /api/scheduler/cancel/[id]", () => {
     expect((await db.getBooking(fresh.id))?.status).toBe("new");
     expect((await db.getBooking(removed))?.status).toBe("deleted");
     expect((await db.getBooking(pass.id))?.status).toBe("confirmed");
+    expect(email.sendCancelNoticeEmail).not.toHaveBeenCalled();
   });
 
   it("lets the owner confirm the booking again, which reserves afresh", async () => {

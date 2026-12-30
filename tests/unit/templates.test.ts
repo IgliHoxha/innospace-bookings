@@ -535,25 +535,25 @@ describe("the guest's own cancel receipt", () => {
   const cancelled: Booking = { ...base, status: "cancelled" };
 
   it("says in the subject what was cancelled, not 'Update'", () => {
-    expect(t.guestCancelledSubject(cancelled)).toBe(
+    expect(t.cancelNoticeSubject(cancelled)).toBe(
       "Your Day Pass booking for 1 July 2026 is cancelled",
     );
-    expect(t.guestCancelledSubject({ ...ROOM, status: "cancelled" })).toBe(
+    expect(t.cancelNoticeSubject({ ...ROOM, status: "cancelled" })).toBe(
       "Your Event Room booking for 12 October 2026, 11:00-14:00 is cancelled",
     );
-    expect(t.guestCancelledSubject(cancelled)).not.toBe(
+    expect(t.cancelNoticeSubject(cancelled)).not.toBe(
       t.emailSubject("cancelled", cancelled),
     );
   });
 
   it("drops the dates from the subject when there are none", () => {
-    expect(t.guestCancelledSubject({ ...cancelled, from: undefined })).toBe(
+    expect(t.cancelNoticeSubject({ ...cancelled, from: undefined })).toBe(
       "Your Day Pass booking is cancelled",
     );
   });
 
   it("names the booking and the organisation in the preheader, as the guest's own act", () => {
-    const preheader = t.guestCancelledPreheader(cancelled, MINIMAL);
+    const preheader = t.cancelNoticePreheader(cancelled, MINIMAL);
     expect(preheader).toContain(
       "Cancelled: Day Pass for 1 July 2026 at InnoSpace Tirana.",
     );
@@ -565,13 +565,13 @@ describe("the guest's own cancel receipt", () => {
 
   it("greets by first name, or 'there' without one", () => {
     const first = (b: Booking) =>
-      t.guestCancelledText(b, MINIMAL).intro.split("\n")[0];
+      t.cancelNoticeText(b, MINIMAL).intro.split("\n")[0];
     expect(first(cancelled)).toBe("Hi Ada,");
     expect(first({ ...cancelled, fullName: undefined })).toBe("Hi there,");
   });
 
   it("reads as a receipt: their own act, with no apology and nothing about being full", () => {
-    const { intro, outro, signOff } = t.guestCancelledText(cancelled, MINIMAL);
+    const { intro, outro, signOff } = t.cancelNoticeText(cancelled, MINIMAL);
     expect(intro).toContain(
       "As you asked, your booking at InnoSpace Tirana is cancelled:",
     );
@@ -584,14 +584,61 @@ describe("the guest's own cancel receipt", () => {
   });
 
   it("signs off like the received email: the organisation and how to reach it", () => {
-    expect(t.guestCancelledText(cancelled, MINIMAL).signOff).toBe(
+    expect(t.cancelNoticeText(cancelled, MINIMAL).signOff).toBe(
       "Best regards,\nInnoSpace Tirana",
     );
-    expect(t.guestCancelledText(cancelled, FULL).signOff).toBe(
+    expect(t.cancelNoticeText(cancelled, FULL).signOff).toBe(
       t.receivedEmailText(base, FULL).signOff,
     );
-    expect(t.guestCancelledText(cancelled, FULL).signOff).not.toContain(
+    expect(t.cancelNoticeText(cancelled, FULL).signOff).not.toContain(
       "access instructions",
+    );
+  });
+});
+
+describe("the notice of a cancel an admin made on the scheduler", () => {
+  const cancelled: Booking = { ...base, status: "cancelled" };
+
+  it("keeps the subject, which names what was cancelled either way", () => {
+    expect(t.cancelNoticeSubject(cancelled)).toBe(
+      "Your Day Pass booking for 1 July 2026 is cancelled",
+    );
+  });
+
+  it("says sorry in the preheader and never that the guest did it", () => {
+    const preheader = t.cancelNoticePreheader(cancelled, MINIMAL, "admin");
+    expect(preheader).toContain(
+      "Cancelled: Day Pass for 1 July 2026 at InnoSpace Tirana.",
+    );
+    expect(preheader).toContain("We are sorry that we had to cancel");
+    expect(preheader).not.toContain("yourself");
+    expect(preheader.length).toBeGreaterThanOrEqual(110);
+  });
+
+  it("apologises, without 'As you asked' and without claiming to be full", () => {
+    const { intro, outro, signOff } = t.cancelNoticeText(
+      cancelled,
+      FULL,
+      "admin",
+    );
+    expect(intro.split("\n")).toEqual([
+      "Hi Ada,",
+      "",
+      "We are sorry to let you know that your booking at InnoSpace Tirana has been cancelled:",
+    ]);
+    expect(outro).toBe(
+      "We apologise for the inconvenience. You are welcome to book another time, or contact us and we will gladly help.",
+    );
+    expect([intro, outro].join("\n")).not.toMatch(/As you asked|fully booked/);
+    expect(signOff).toBe(t.cancelNoticeText(cancelled, FULL).signOff);
+  });
+
+  it("is the guest's receipt unless told otherwise", () => {
+    expect(t.cancelNoticeText(cancelled, MINIMAL)).toEqual(
+      t.cancelNoticeText(cancelled, MINIMAL, "guest"),
+    );
+    expect(t.cancelNoticePreheader(cancelled, MINIMAL)).toBe(
+      t.cancelNoticePreheader(cancelled, MINIMAL, "guest"),
     );
   });
 });

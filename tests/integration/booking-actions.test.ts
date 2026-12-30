@@ -262,7 +262,7 @@ describe("cancelByGuest", () => {
   });
 });
 
-describe("confirmGuestCancel", () => {
+describe("confirmCancel", () => {
   const cancelled = async () => {
     const b = await seed();
     return (await db.updateBookingStatus(b.id, "cancelled")) ?? b;
@@ -270,7 +270,7 @@ describe("confirmGuestCancel", () => {
 
   it("emails the guest a receipt and changes nothing", async () => {
     const b = await cancelled();
-    expect(await actions.confirmGuestCancel(b)).toBe(true);
+    expect(await actions.confirmCancel(b)).toBe(true);
     expect(send).toHaveBeenCalledTimes(1);
     const mail = send.mock.calls[0][0];
     expect(mail.to).toEqual(["ada@example.com"]);
@@ -279,15 +279,23 @@ describe("confirmGuestCancel", () => {
     expect((await db.getBooking(b.id))?.status).toBe("cancelled");
   });
 
+  it("words it as an admin's cancel when told so", async () => {
+    const b = await cancelled();
+    expect(await actions.confirmCancel(b, "admin")).toBe(true);
+    const html = send.mock.calls[0][0].html as string;
+    expect(html).toContain("We are sorry to let you know");
+    expect(html).not.toContain("As you asked");
+  });
+
   it("reports false for a booking with no address", async () => {
     const b = await db.createBooking({ fullName: "Walk In" });
-    expect(await actions.confirmGuestCancel(b)).toBe(false);
+    expect(await actions.confirmCancel(b)).toBe(false);
     expect(send).not.toHaveBeenCalled();
   });
 
   it("reports false while email is switched off", async () => {
     vi.stubEnv("RESEND_API_KEY", "");
-    expect(await actions.confirmGuestCancel(await cancelled())).toBe(false);
+    expect(await actions.confirmCancel(await cancelled())).toBe(false);
     expect(send).not.toHaveBeenCalled();
   });
 
@@ -296,17 +304,17 @@ describe("confirmGuestCancel", () => {
     const b = await cancelled();
 
     send.mockResolvedValueOnce({ data: null, error: { message: "bounced" } });
-    expect(await actions.confirmGuestCancel(b)).toBe(false);
+    expect(await actions.confirmCancel(b)).toBe(false);
 
     send.mockRejectedValueOnce(new Error("network down"));
-    expect(await actions.confirmGuestCancel(b)).toBe(false);
+    expect(await actions.confirmCancel(b)).toBe(false);
     expect(log).toHaveBeenCalledTimes(2);
   });
 
   it("reports false instead of throwing when the config is incomplete", async () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     vi.stubEnv("EMAIL_FROM", "");
-    expect(await actions.confirmGuestCancel(await cancelled())).toBe(false);
+    expect(await actions.confirmCancel(await cancelled())).toBe(false);
     expect(log).toHaveBeenCalledTimes(1);
   });
 });

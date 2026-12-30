@@ -305,33 +305,45 @@ export function receivedEmailText(
   };
 }
 
-/** The subject of the guest's own cancel: news they made, so it says so outright where the owner's says "Update". */
-export function guestCancelledSubject(booking: Booking): string {
+/** Who cancelled a booking, where the email says so: the guest themselves, or an admin on the scheduler. */
+export type CancelledBy = "guest" | "admin";
+
+/** The subject of a cancel the booking's summary explains: it says so outright where the dashboard's says "Update". */
+export function cancelNoticeSubject(booking: Booking): string {
   const dates = formatDateRangeLong(booking.from, booking.to);
   return `Your ${bookingTypeLabel(booking)} booking${dates ? ` for ${dates}` : ""} is cancelled`;
 }
 
 /** Long enough to fill a notification snippet alone. */
-export function guestCancelledPreheader(
+export function cancelNoticePreheader(
   booking: Booking,
   contact: ContactInfo,
+  by: CancelledBy = "guest",
 ): string {
-  return `Cancelled: ${bookingTypeLabel(booking)} for ${datesText(booking)} at ${contact.org}. You cancelled this booking yourself, and you are welcome to book again whenever suits you.`;
+  const what = `Cancelled: ${bookingTypeLabel(booking)} for ${datesText(booking)} at ${contact.org}.`;
+  return by === "guest"
+    ? `${what} You cancelled this booking yourself, and you are welcome to book again whenever suits you.`
+    : `${what} We are sorry that we had to cancel this booking, and we would gladly look at another time whenever suits you.`;
 }
 
-/** A receipt for the guest's own cancel, without the apology the owner's cancellation carries. */
-export function guestCancelledText(
+/** The guest's own cancel is a receipt with no apology; one an admin made says sorry, and never "fully booked". */
+export function cancelNoticeText(
   booking: Booking,
   contact: ContactInfo,
+  by: CancelledBy = "guest",
 ): SummaryEmailText {
+  const own = by === "guest";
   return {
     intro: [
       `Hi ${firstName(booking) || "there"},`,
       "",
-      `As you asked, your booking at ${contact.org} is cancelled:`,
+      own
+        ? `As you asked, your booking at ${contact.org} is cancelled:`
+        : `We are sorry to let you know that your booking at ${contact.org} has been cancelled:`,
     ].join("\n"),
-    outro:
-      "If that was a mistake or you would like another time, you are welcome to book again, or contact us and we will gladly help.",
+    outro: own
+      ? "If that was a mistake or you would like another time, you are welcome to book again, or contact us and we will gladly help."
+      : "We apologise for the inconvenience. You are welcome to book another time, or contact us and we will gladly help.",
     signOff: orgSignOff(contact),
   };
 }

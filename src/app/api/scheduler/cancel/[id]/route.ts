@@ -1,5 +1,5 @@
 import { after, NextRequest, NextResponse } from "next/server";
-import { cancelByScheduler } from "@/lib/booking-actions";
+import { cancelByScheduler, confirmCancel } from "@/lib/booking-actions";
 import { jsonError } from "@/lib/api-response";
 import { isScheduler } from "@/lib/scheduler";
 import { notifySchedulerCancelled } from "@/lib/telegram";
@@ -22,8 +22,13 @@ export async function POST(
 
   // A booking that was not confirmed any more changed nothing, so it tells nobody.
   if (changed) {
+    const who = by === "guest" ? "guest" : "admin";
+    // The guest hears it from here as well as from the scheduler; neither half throws.
     after(() =>
-      notifySchedulerCancelled(changed, by === "guest" ? "guest" : "admin"),
+      Promise.all([
+        confirmCancel(changed, who),
+        notifySchedulerCancelled(changed, who),
+      ]),
     );
   }
   return NextResponse.json({ ok: true, cancelled: !!changed });
