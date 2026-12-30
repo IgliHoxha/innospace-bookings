@@ -179,6 +179,33 @@ function cancelledBody(booking: Booking, contact: ContactInfo): string {
   ].join("\n");
 }
 
+/** The cancel email's body for a booking declined because the guest already holds `limit` that day. */
+export function dailyLimitBody(
+  booking: Booking,
+  contact: ContactInfo,
+  limit: number,
+): string {
+  const first = firstName(booking);
+  const type = bookingTypeLabel(booking).toLowerCase();
+  const day = formatDateRangeLong(booking.from?.slice(0, 10), undefined);
+  const allowance =
+    limit === 1 ? `one ${type} booking` : `${limit} ${type} bookings`;
+  const rows = contactRows(contact);
+  return [
+    first ? `Hello ${first},` : "Hello,",
+    "",
+    `Thank you for your request and your interest in ${contact.org}.`,
+    "",
+    `We are sorry, but we could not accept it: a guest can hold ${allowance} a day, and you already have ${limit === 1 ? "one" : limit} for ${day ?? "that day"}.`,
+    "",
+    "If you need more time, please contact us and we will gladly help.",
+    "",
+    "Best regards,",
+    contact.org,
+    ...(rows.length ? ["", ...rows] : []),
+  ].join("\n");
+}
+
 // A status in the guest's words: "new" means nothing to them.
 const GUEST_STATUS: Record<BookingStatus, string> = {
   new: "Awaiting confirmation",

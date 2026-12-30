@@ -77,6 +77,14 @@ export function guestCancelledText(booking: Booking, was: string): string {
   ]);
 }
 
+/** The owner's notice of a booking declined because the guest already holds `limit` that day. */
+export function declinedText(booking: Booking, limit: number): string {
+  return bookingText("Declined automatically: over the daily limit", booking, [
+    ...whoAndWhen(booking),
+    ["Limit", `${limit} a day for one guest`],
+  ]);
+}
+
 const ALERT_ID =
   /\/dashboard#([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\s*$/;
 
@@ -140,6 +148,14 @@ export async function notifyGuestCancelled(
   was: string,
 ): Promise<boolean> {
   return send(() => ({ text: guestCancelledText(booking, was) }));
+}
+
+/** Tells the owner a booking was declined by the daily limit. Never throws, like the alert. */
+export async function notifyDeclined(
+  booking: Booking,
+  limit: number,
+): Promise<boolean> {
+  return send(() => ({ text: declinedText(booking, limit) }));
 }
 
 /** Sends `text` to the owner's chat, with the same promise as the alert. */

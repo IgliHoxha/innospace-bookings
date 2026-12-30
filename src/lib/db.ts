@@ -412,17 +412,43 @@ export async function queryBookings(
   };
 }
 
-export async function createBooking(input: BookingInput): Promise<Booking> {
+/** How many new or confirmed bookings of `plan` a guest holds that start on `day`. */
+function openOnDay(
+  guestId: number | bigint,
+  plan: BookingPlan,
+  day: string,
+): number {
+  const row = prep(
+    `SELECT COUNT(*) AS n FROM bookings
+     WHERE guestId = ? AND plan = ? AND substr("from", 1, 10) = ?
+       AND status IN ('new', 'confirmed')`,
+  ).get(guestId, plan, day) as { n: number };
+  return row.n;
+}
+
+/** Stores a booking as new; one past the guest's `dailyLimit` of open bookings of that plan on that day is stored cancelled. */
+export async function createBooking(
+  input: BookingInput,
+  dailyLimit?: number,
+): Promise<Booking> {
   const id = randomUUID();
-  // The guest and the booking land together or not at all.
+  // The guest and the booking land together or not at all, and the count is read beside the insert.
   getDb().transaction(() => {
+    const guestId = guestIdFor(input.email?.trim() || null);
+    const day = input.from?.slice(0, 10);
+    const over =
+      dailyLimit !== undefined &&
+      !!input.plan &&
+      !!day &&
+      openOnDay(guestId, input.plan, day) >= dailyLimit;
     prep(
       `INSERT INTO bookings (id, createdAt, status, source, guestId, fullName, phoneNumber, plan, "from", "to", note)
-       VALUES (@id, @createdAt, 'new', 'website', @guestId, @fullName, @phoneNumber, @plan, @from, @to, @note)`,
+       VALUES (@id, @createdAt, @status, 'website', @guestId, @fullName, @phoneNumber, @plan, @from, @to, @note)`,
     ).run({
       id,
       createdAt: new Date().toISOString(),
-      guestId: guestIdFor(input.email?.trim() || null),
+      status: over ? "cancelled" : "new",
+      guestId,
       fullName: input.fullName ?? null,
       phoneNumber: input.phoneNumber ?? null,
       plan: input.plan ?? null,

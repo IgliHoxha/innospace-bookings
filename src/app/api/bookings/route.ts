@@ -12,8 +12,9 @@ import {
   requireAllowedOrigin,
 } from "@/lib/cors";
 import { verifyTurnstile } from "@/lib/turnstile";
-import { notifyNewBooking } from "@/lib/telegram";
-import { acknowledgeBooking } from "@/lib/booking-actions";
+import { notifyDeclined, notifyNewBooking } from "@/lib/telegram";
+import { acknowledgeBooking, declineOverLimit } from "@/lib/booking-actions";
+import { dailyLimit } from "@/lib/daily-limit";
 import { requireSession } from "@/lib/api-auth";
 import { jsonError } from "@/lib/api-response";
 import { bookingDatesError } from "@/lib/booking-dates";
@@ -74,15 +75,22 @@ export async function POST(req: NextRequest) {
     const datesError = bookingDatesError(input.plan, input.from, input.to);
     if (datesError) return jsonError(datesError, 400, cors);
 
-    const booking = await createBooking(input);
+    const limit = dailyLimit(input.plan);
+    const booking = await createBooking(input, limit);
+    // Stored all the same, so the owner sees what the limit turned away.
+    const declined = limit !== undefined && booking.status === "cancelled";
 
     // After the response, so the guest never waits on Telegram or the mailer.
     after(() =>
-      Promise.all([notifyNewBooking(booking), acknowledgeBooking(booking)]),
+      Promise.all(
+        declined
+          ? [notifyDeclined(booking, limit), declineOverLimit(booking, limit)]
+          : [notifyNewBooking(booking), acknowledgeBooking(booking)],
+      ),
     );
 
     return NextResponse.json(
-      { ok: true, id: booking.id },
+      { ok: true, id: booking.id, ...(declined && { declined: true }) },
       { status: 201, headers: cors },
     );
   } catch (err) {

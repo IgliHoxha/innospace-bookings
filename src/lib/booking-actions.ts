@@ -6,8 +6,10 @@ import {
   updateBookingStatus,
 } from "./db";
 import { sendBookingReceivedEmail, sendCustomerStatusEmail } from "./email";
+import { getContactFromEnv } from "./env-app";
 import { guestCancelState, type GuestCancelState } from "./guest-cancel";
 import { releaseSpace, reserveSpace, type SpaceOutcome } from "./scheduler";
+import { dailyLimitBody } from "./templates";
 import type { Booking, BookingStatus } from "./types";
 
 export interface StatusChange {
@@ -76,6 +78,20 @@ export async function acknowledgeBooking(booking: Booking): Promise<boolean> {
     return await sendBookingReceivedEmail(booking);
   } catch (err) {
     console.error("[bookings] received email failed:", err);
+    return false;
+  }
+}
+
+/** Emails the guest that the daily limit declined their booking. Never throws: it runs behind a response. */
+export async function declineOverLimit(
+  booking: Booking,
+  limit: number,
+): Promise<boolean> {
+  try {
+    const body = dailyLimitBody(booking, getContactFromEnv(), limit);
+    return await sendCustomerStatusEmail(booking, "cancelled", body);
+  } catch (err) {
+    console.error("[bookings] daily limit email failed:", err);
     return false;
   }
 }

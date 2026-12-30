@@ -2,8 +2,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   REPLY_HINT,
   bookingIdIn,
+  declinedText,
   guestCancelledText,
   newBookingText,
+  notifyDeclined,
   notifyGuestCancelled,
   notifyNewBooking,
   repliesEnabled,
@@ -374,6 +376,46 @@ describe("sendTelegramMessage", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     stubTelegram({ ok: false, description: "Forbidden" });
     expect(await sendTelegramMessage("hello")).toBe(false);
+  });
+});
+
+describe("the daily limit's notice", () => {
+  const BOOTH: Booking = {
+    ...BOOKING,
+    plan: "call-booth",
+    status: "cancelled",
+  };
+
+  it("says what was declined and under which limit, closing on the link", () => {
+    expect(declinedText(BOOTH, 2)).toBe(
+      [
+        "Declined automatically: over the daily limit",
+        "",
+        "Full name: Ada Lovelace",
+        "Email: ada@example.com",
+        "Phone: +355 69 123 4567",
+        "Dates: 14 October 2026, 11:00-14:00",
+        "Type: Call Booth",
+        "Limit: 2 a day for one guest",
+        "",
+        LINK,
+      ].join("\n"),
+    );
+  });
+
+  it("is sent to the owner's chat with no reply box", async () => {
+    const fetchMock = stubReplies();
+    expect(await notifyDeclined(BOOTH, 2)).toBe(true);
+    expect(fetchMock.mock.calls[0][0]).toBe(SEND_URL);
+    const message = sentMessage(fetchMock);
+    expect(message.text).toBe(declinedText(BOOTH, 2));
+    expect(message.reply_markup).toBeUndefined();
+  });
+
+  it("is quietly skipped while the alert is off", async () => {
+    const fetchMock = stubFetch();
+    expect(await notifyDeclined(BOOTH, 2)).toBe(false);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });
 

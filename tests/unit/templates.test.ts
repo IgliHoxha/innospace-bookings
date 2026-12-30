@@ -244,6 +244,60 @@ describe("emailBodyText", () => {
   });
 });
 
+describe("dailyLimitBody", () => {
+  const BOOTH: Booking = {
+    ...base,
+    plan: "call-booth",
+    from: "2026-10-13T15:00",
+    to: "2026-10-13T16:00",
+  };
+
+  it("tells the guest the limit and the day it was reached", () => {
+    expect(t.dailyLimitBody(BOOTH, MINIMAL, 2)).toBe(
+      [
+        "Hello Ada,",
+        "",
+        "Thank you for your request and your interest in InnoSpace Tirana.",
+        "",
+        "We are sorry, but we could not accept it: a guest can hold 2 call booth bookings a day, and you already have 2 for 13 October 2026.",
+        "",
+        "If you need more time, please contact us and we will gladly help.",
+        "",
+        "Best regards,",
+        "InnoSpace Tirana",
+      ].join("\n"),
+    );
+  });
+
+  it("spells a limit of one out", () => {
+    const body = t.dailyLimitBody(
+      { ...BOOTH, plan: "interview-room" },
+      MINIMAL,
+      1,
+    );
+    expect(body).toContain(
+      "a guest can hold one interview room booking a day, and you already have one for 13 October 2026.",
+    );
+  });
+
+  it("closes on how to reach the space when that is configured", () => {
+    const body = t.dailyLimitBody(BOOTH, FULL, 2);
+    expect(
+      body.endsWith("Phone: +355 1\nWhatsApp: +355 1\nEmail: info@x.com"),
+    ).toBe(true);
+  });
+
+  it("greets a guest with no name and survives a missing day", () => {
+    const body = t.dailyLimitBody(
+      { ...BOOTH, fullName: undefined, from: undefined },
+      MINIMAL,
+      2,
+    );
+    expect(body.startsWith("Hello,\n")).toBe(true);
+    expect(body).toContain("you already have 2 for that day.");
+  });
+});
+
 describe("contact footer", () => {
   it("confirmed email includes only the contact fields provided", () => {
     const body = t.emailBodyText(base, "confirmed", NO_PRICES, FULL);
