@@ -530,3 +530,68 @@ describe("calendarCopy", () => {
     expect(JSON.stringify(copy)).not.toMatch(/Zed|secret note/);
   });
 });
+
+describe("the guest's own cancel receipt", () => {
+  const cancelled: Booking = { ...base, status: "cancelled" };
+
+  it("says in the subject what was cancelled, not 'Update'", () => {
+    expect(t.guestCancelledSubject(cancelled)).toBe(
+      "Your Day Pass booking for 1 July 2026 is cancelled",
+    );
+    expect(t.guestCancelledSubject({ ...ROOM, status: "cancelled" })).toBe(
+      "Your Event Room booking for 12 October 2026, 11:00-14:00 is cancelled",
+    );
+    expect(t.guestCancelledSubject(cancelled)).not.toBe(
+      t.emailSubject("cancelled", cancelled),
+    );
+  });
+
+  it("drops the dates from the subject when there are none", () => {
+    expect(t.guestCancelledSubject({ ...cancelled, from: undefined })).toBe(
+      "Your Day Pass booking is cancelled",
+    );
+  });
+
+  it("names the booking and the organisation in the preheader, as the guest's own act", () => {
+    const preheader = t.guestCancelledPreheader(cancelled, MINIMAL);
+    expect(preheader).toContain(
+      "Cancelled: Day Pass for 1 July 2026 at InnoSpace Tirana.",
+    );
+    expect(preheader).toContain("You cancelled this booking yourself");
+    expect(preheader).not.toContain("not able to confirm");
+    // Long enough to fill a notification snippet without the padding.
+    expect(preheader.length).toBeGreaterThanOrEqual(110);
+  });
+
+  it("greets by first name, or 'there' without one", () => {
+    const first = (b: Booking) =>
+      t.guestCancelledText(b, MINIMAL).intro.split("\n")[0];
+    expect(first(cancelled)).toBe("Hi Ada,");
+    expect(first({ ...cancelled, fullName: undefined })).toBe("Hi there,");
+  });
+
+  it("reads as a receipt: their own act, with no apology and nothing about being full", () => {
+    const { intro, outro, signOff } = t.guestCancelledText(cancelled, MINIMAL);
+    expect(intro).toContain(
+      "As you asked, your booking at InnoSpace Tirana is cancelled:",
+    );
+    expect(outro).toBe(
+      "If that was a mistake or you would like another time, you are welcome to book again, or contact us and we will gladly help.",
+    );
+    expect([intro, outro, signOff].join("\n")).not.toMatch(
+      /sorry|apolog|fully booked/i,
+    );
+  });
+
+  it("signs off like the received email: the organisation and how to reach it", () => {
+    expect(t.guestCancelledText(cancelled, MINIMAL).signOff).toBe(
+      "Best regards,\nInnoSpace Tirana",
+    );
+    expect(t.guestCancelledText(cancelled, FULL).signOff).toBe(
+      t.receivedEmailText(base, FULL).signOff,
+    );
+    expect(t.guestCancelledText(cancelled, FULL).signOff).not.toContain(
+      "access instructions",
+    );
+  });
+});

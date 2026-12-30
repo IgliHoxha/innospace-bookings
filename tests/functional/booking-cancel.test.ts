@@ -76,10 +76,99 @@ describe("POST /api/bookings/[id]/cancel (public)", () => {
     },
   );
 
-  it("sends the guest no email: the 'fully booked' cancellation is not theirs", async () => {
+  it("emails the guest a receipt for their own cancel, once they have their answer", async () => {
+    const b = await seed();
+    const res = await answer(b.id, { token: links.cancelToken(b.id) });
+    expect(res.status).toBe(200);
+    expect(send).not.toHaveBeenCalled();
+
+    await afterResponse();
+    expect(send).toHaveBeenCalledTimes(1);
+    const mail = send.mock.calls[0][0];
+    expect(mail.to).toEqual(["ada@example.com"]);
+    expect(mail.subject).toBe(
+      "Your Day Pass booking for 14 October 2026 is cancelled",
+    );
+    expect(mail.html).toContain("Booking cancelled");
+    expect(mail.html).toContain("As you asked, your booking at");
+    expect(mail.html).toMatch(/Status:<\/span> <span [^>]*>Cancelled</);
+    // The owner's cancellation apologises for being full: this one is the guest's own act.
+    expect(mail.html).not.toContain("fully booked");
+    // Nothing is left to cancel or to put in a calendar.
+    expect(mail.html).not.toContain("/cancel/");
+    expect(mail.attachments).toBeUndefined();
+  });
+
+  it("sends the receipt once: a second click emails nothing more", async () => {
     const b = await seed();
     await cancel(b.id);
+    await cancel(b.id);
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it("sends no receipt for a booking the owner had already cancelled", async () => {
+    const b = await seed();
+    await db.updateBookingStatus(b.id, "cancelled");
+    expect((await cancel(b.id)).status).toBe(200);
     expect(send).not.toHaveBeenCalled();
+  });
+
+  it("sends no receipt for a cancel it refused", async () => {
+    const wrong = await seed();
+    expect((await cancel(wrong.id, "not-the-token")).status).toBe(403);
+    const passed = await seed("2026-10-09");
+    expect((await cancel(passed.id)).status).toBe(409);
+    const deleted = await seed();
+    await db.updateBookingStatus(deleted.id, "deleted");
+    expect((await cancel(deleted.id)).status).toBe(404);
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("cancels a booking that has no address, with nobody to email", async () => {
+    const fetchMock = stubTelegram();
+    const b = await db.createBooking({
+      fullName: "Walk In",
+      plan: "daily-pass",
+      from: "2026-10-14",
+    });
+    expect((await cancel(b.id)).status).toBe(200);
+    expect(await statusOf(b.id)).toBe("cancelled");
+    expect(send).not.toHaveBeenCalled();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("cancels without a receipt while email is switched off", async () => {
+    vi.stubEnv("RESEND_API_KEY", "");
+    const b = await seed();
+    expect((await cancel(b.id)).status).toBe(200);
+    expect(await statusOf(b.id)).toBe("cancelled");
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("still cancels and still tells the owner when the receipt is refused or the mailer is down", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const fetchMock = stubTelegram();
+
+    send.mockResolvedValueOnce({ data: null, error: { message: "bounced" } });
+    const first = await seed();
+    expect((await cancel(first.id)).status).toBe(200);
+
+    send.mockRejectedValueOnce(new Error("network down"));
+    const second = await seed();
+    expect((await cancel(second.id)).status).toBe(200);
+
+    expect(await statusOf(first.id)).toBe("cancelled");
+    expect(await statusOf(second.id)).toBe("cancelled");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("still sends the receipt when Telegram cannot be reached", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    stubTelegram();
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline")));
+    const b = await seed();
+    expect((await cancel(b.id)).status).toBe(200);
+    expect(send).toHaveBeenCalledTimes(1);
   });
 
   it.each([
@@ -304,8 +393,14 @@ describe("the cancel button in the confirmation email", () => {
     expect(res.status).toBe(200);
     expect(await statusOf(b.id)).toBe("cancelled");
     expect(sentMessage(fetchMock).text).toContain("Was: confirmed");
-    // Their own cancel sends no second email.
-    expect(send).toHaveBeenCalledTimes(1);
+    // Their own cancel is answered with a receipt, which offers no second cancel.
+    expect(send).toHaveBeenCalledTimes(2);
+    const receipt = send.mock.calls[1][0];
+    expect(receipt.subject).toBe(
+      "Your Day Pass booking for 14 October 2026 is cancelled",
+    );
+    expect(receipt.html).not.toContain("/cancel/");
+    expect(receipt.attachments).toBeUndefined();
   });
 
   it("is not in the email of a booking the owner cancels", async () => {

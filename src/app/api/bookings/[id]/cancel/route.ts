@@ -1,5 +1,5 @@
 import { after, NextRequest, NextResponse } from "next/server";
-import { cancelByGuest } from "@/lib/booking-actions";
+import { cancelByGuest, confirmGuestCancel } from "@/lib/booking-actions";
 import { jsonError } from "@/lib/api-response";
 import { requireAllowedOrigin } from "@/lib/cors";
 import { isCancelToken } from "@/lib/guest-cancel";
@@ -31,7 +31,11 @@ export async function POST(
   // A repeated click changed nothing, so it tells nobody.
   if (changed) {
     after(async () => {
-      await notifyGuestCancelled(changed.booking, changed.was);
+      // The guest's receipt and the owner's notice: neither throws, so one cannot fail the other.
+      await Promise.all([
+        confirmGuestCancel(changed.booking),
+        notifyGuestCancelled(changed.booking, changed.was),
+      ]);
       // Nobody is at the dashboard for a guest's cancel, so a space still held is said here.
       if (changed.space.kind === "failed") {
         await sendTelegramMessage(changed.space.message);

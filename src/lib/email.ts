@@ -35,6 +35,9 @@ import {
   emailHeading,
   emailPreheader,
   emailSubject,
+  guestCancelledPreheader,
+  guestCancelledSubject,
+  guestCancelledText,
   receivedEmailPreheader,
   receivedEmailSubject,
   receivedEmailText,
@@ -45,10 +48,11 @@ const BRAND = "#25bdad";
 // Neutral ink, not brand plum: dark-mode inversion keeps hue, so a plum-tinted grey comes back pink.
 const INK = "#000000";
 const RED = "#b91c1c";
-// Label grey and the pending badge's amber.
+// Label grey, and the status badge's two grounds: amber while pending, pale red once cancelled.
 const GREY = "#6b7280";
 const AMBER_BG = "#fef3c7";
 const AMBER_INK = "#92400e";
+const RED_BG = "#fee2e2";
 // Fine print under a button and the footer's name: a neutral grey with the contrast 12px copy needs.
 const MUTED = "#767676";
 const DIVIDER = "#eee";
@@ -149,11 +153,12 @@ function textToHtml(text: string): string {
 }
 
 // Divs only: a table made Gmail split the card.
-function summaryHtml(rows: [string, string][]): string {
+function summaryHtml(rows: [string, string][], cancelled = false): string {
+  const [ground, ink] = cancelled ? [RED_BG, RED] : [AMBER_BG, AMBER_INK];
   const row = ([label, value]: [string, string]) => {
     const shown =
       label === "Status"
-        ? `<span style="display:inline-block;padding:1px 10px;border-radius:999px;background:${AMBER_BG};color:${AMBER_INK};font-size:12px;font-weight:600">${escapeHtml(value)}</span>`
+        ? `<span style="display:inline-block;padding:1px 10px;border-radius:999px;background:${ground};color:${ink};font-size:12px;font-weight:600">${escapeHtml(value)}</span>`
         : `<strong>${escapeHtml(value)}</strong>`;
     return `<div><span style="color:${GREY}">${escapeHtml(label)}:</span> ${shown}</div>`;
   };
@@ -367,6 +372,37 @@ export async function sendBookingReceivedEmail(
       ].join(""),
       contact,
       preheader: receivedEmailPreheader(booking, contact),
+    }),
+  });
+}
+
+/** A receipt for the guest's own cancel: no button, since nothing is left to cancel. True only when accepted. */
+export async function sendGuestCancelledEmail(
+  booking: Booking,
+): Promise<boolean> {
+  const to = booking.email?.trim();
+  // Checked first: client() would warn on every cancel while email is off.
+  if (!to || !optionalEnv("RESEND_API_KEY")) return false;
+  const resend = client();
+  if (!resend) return false;
+
+  const contact = getContactFromEnv();
+  const text = guestCancelledText(booking, contact);
+
+  return deliver(resend, "guest cancel email", {
+    to,
+    subject: guestCancelledSubject(booking),
+    html: shell({
+      accent: RED,
+      heading: emailHeading("cancelled"),
+      bodyHtml: [
+        textToHtml(text.intro),
+        summaryHtml(bookingSummary(booking), true),
+        textToHtml(text.outro),
+        textToHtml(text.signOff),
+      ].join(""),
+      contact,
+      preheader: guestCancelledPreheader(booking, contact),
     }),
   });
 }

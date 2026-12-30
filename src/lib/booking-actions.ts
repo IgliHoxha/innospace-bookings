@@ -5,7 +5,11 @@ import {
   setBookingSpace,
   updateBookingStatus,
 } from "./db";
-import { sendBookingReceivedEmail, sendCustomerStatusEmail } from "./email";
+import {
+  sendBookingReceivedEmail,
+  sendCustomerStatusEmail,
+  sendGuestCancelledEmail,
+} from "./email";
 import { getContactFromEnv } from "./env-app";
 import { guestCancelState, type GuestCancelState } from "./guest-cancel";
 import {
@@ -108,7 +112,7 @@ export interface GuestCancel {
   changed?: { booking: Booking; was: BookingStatus; space: SpaceOutcome };
 }
 
-/** A guest's cancel by email link. Only an open booking changes, and its scheduler space is given back; no email is sent. */
+/** A guest's cancel by email link. Only an open booking changes, and its scheduler space is given back; the caller sends the receipt. */
 export async function cancelByGuest(
   id: string,
   now: Date = new Date(),
@@ -130,6 +134,16 @@ export async function cancelByGuest(
       space,
     },
   };
+}
+
+/** Emails the guest a receipt for their own cancel. Never throws: it runs behind a response. */
+export async function confirmGuestCancel(booking: Booking): Promise<boolean> {
+  try {
+    return await sendGuestCancelledEmail(booking);
+  } catch (err) {
+    console.error("[bookings] guest cancel email failed:", err);
+    return false;
+  }
 }
 
 /** The scheduler cancelled the space itself, so the booking follows: no call back and no email, the scheduler sent its own. Null when nothing changed. */

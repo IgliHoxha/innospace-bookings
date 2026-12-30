@@ -272,12 +272,27 @@ export function receivedEmailPreheader(
   return `Received: ${bookingTypeLabel(booking)} for ${datesText(booking)} at ${contact.org}. It is not confirmed yet, and we will email you again as soon as it is.`;
 }
 
-/** In layout order: the summary sits between `intro` and `outro`. */
+// The short sign-off: the organisation and how to reach it, without a confirmed guest's access details.
+function orgSignOff(contact: ContactInfo): string {
+  const rows = contactRows(contact);
+  return [
+    "Best regards,",
+    contact.org,
+    ...(rows.length ? ["", ...rows] : []),
+  ].join("\n");
+}
+
+/** An email laid out around the booking's summary, which sits between `intro` and `outro`. */
+export interface SummaryEmailText {
+  intro: string;
+  outro: string;
+  signOff: string;
+}
+
 export function receivedEmailText(
   booking: Booking,
   contact: ContactInfo,
-): { intro: string; outro: string; signOff: string } {
-  const rows = contactRows(contact);
+): SummaryEmailText {
   return {
     intro: [
       `Hi ${firstName(booking) || "there"},`,
@@ -286,11 +301,38 @@ export function receivedEmailText(
     ].join("\n"),
     outro:
       "We will check availability and email you again as soon as your booking is confirmed.",
-    signOff: [
-      "Best regards,",
-      contact.org,
-      ...(rows.length ? ["", ...rows] : []),
+    signOff: orgSignOff(contact),
+  };
+}
+
+/** The subject of the guest's own cancel: news they made, so it says so outright where the owner's says "Update". */
+export function guestCancelledSubject(booking: Booking): string {
+  const dates = formatDateRangeLong(booking.from, booking.to);
+  return `Your ${bookingTypeLabel(booking)} booking${dates ? ` for ${dates}` : ""} is cancelled`;
+}
+
+/** Long enough to fill a notification snippet alone. */
+export function guestCancelledPreheader(
+  booking: Booking,
+  contact: ContactInfo,
+): string {
+  return `Cancelled: ${bookingTypeLabel(booking)} for ${datesText(booking)} at ${contact.org}. You cancelled this booking yourself, and you are welcome to book again whenever suits you.`;
+}
+
+/** A receipt for the guest's own cancel, without the apology the owner's cancellation carries. */
+export function guestCancelledText(
+  booking: Booking,
+  contact: ContactInfo,
+): SummaryEmailText {
+  return {
+    intro: [
+      `Hi ${firstName(booking) || "there"},`,
+      "",
+      `As you asked, your booking at ${contact.org} is cancelled:`,
     ].join("\n"),
+    outro:
+      "If that was a mistake or you would like another time, you are welcome to book again, or contact us and we will gladly help.",
+    signOff: orgSignOff(contact),
   };
 }
 
