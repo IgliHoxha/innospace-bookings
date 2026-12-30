@@ -77,6 +77,17 @@ export function guestCancelledText(booking: Booking, was: string): string {
   ]);
 }
 
+/** The owner's notice that a booking was cancelled from the scheduler's side, and by whom. */
+export function schedulerCancelledText(
+  booking: Booking,
+  by: "guest" | "admin",
+): string {
+  return bookingText(`Cancelled on the scheduler by the ${by}`, booking, [
+    ...whoAndWhen(booking),
+    ["Space", clip(booking.space, FIELD_MAX)],
+  ]);
+}
+
 /** The owner's notice of a booking declined because the guest already holds `limit` that day. */
 export function declinedText(booking: Booking, limit: number): string {
   return bookingText("Declined automatically: over the daily limit", booking, [
@@ -148,6 +159,14 @@ export async function notifyGuestCancelled(
   was: string,
 ): Promise<boolean> {
   return send(() => ({ text: guestCancelledText(booking, was) }));
+}
+
+/** Tells the owner a booking followed its space's cancel on the scheduler. Never throws, like the alert. */
+export async function notifySchedulerCancelled(
+  booking: Booking,
+  by: "guest" | "admin",
+): Promise<boolean> {
+  return send(() => ({ text: schedulerCancelledText(booking, by) }));
 }
 
 /** Tells the owner a booking was declined by the daily limit. Never throws, like the alert. */

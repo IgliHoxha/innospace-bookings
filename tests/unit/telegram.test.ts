@@ -8,7 +8,9 @@ import {
   notifyDeclined,
   notifyGuestCancelled,
   notifyNewBooking,
+  notifySchedulerCancelled,
   repliesEnabled,
+  schedulerCancelledText,
   sendTelegramMessage,
 } from "@/lib/telegram";
 import type { Booking } from "@/lib/types";
@@ -416,6 +418,52 @@ describe("the daily limit's notice", () => {
     const fetchMock = stubFetch();
     expect(await notifyDeclined(BOOTH, 2)).toBe(false);
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("the notice of a cancel made on the scheduler", () => {
+  const BOOTH: Booking = {
+    ...BOOKING,
+    plan: "call-booth",
+    status: "cancelled",
+    space: "Booth 2",
+  };
+
+  it("says who cancelled it and which space it held, closing on the link", () => {
+    expect(schedulerCancelledText(BOOTH, "guest")).toBe(
+      [
+        "Cancelled on the scheduler by the guest",
+        "",
+        "Full name: Ada Lovelace",
+        "Email: ada@example.com",
+        "Phone: +355 69 123 4567",
+        "Dates: 14 October 2026, 11:00-14:00",
+        "Type: Call Booth",
+        "Space: Booth 2",
+        "",
+        LINK,
+      ].join("\n"),
+    );
+  });
+
+  it("names the admin, and drops the space line when none was stored", () => {
+    const text = schedulerCancelledText(
+      { ...BOOTH, space: undefined },
+      "admin",
+    );
+    expect(text.startsWith("Cancelled on the scheduler by the admin\n")).toBe(
+      true,
+    );
+    expect(text).not.toContain("Space:");
+  });
+
+  it("is sent to the owner's chat with no reply box", async () => {
+    const fetchMock = stubReplies();
+    expect(await notifySchedulerCancelled(BOOTH, "guest")).toBe(true);
+    expect(fetchMock.mock.calls[0][0]).toBe(SEND_URL);
+    const message = sentMessage(fetchMock);
+    expect(message.text).toBe(schedulerCancelledText(BOOTH, "guest"));
+    expect(message.reply_markup).toBeUndefined();
   });
 });
 

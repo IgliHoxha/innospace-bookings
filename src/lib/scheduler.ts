@@ -1,4 +1,5 @@
 // Holds a booth or the meeting room on the scheduler's board for a confirmed booking. Off unless its URL and key are both set.
+import { safeEqual } from "./auth";
 import { optionalEnv } from "./env-app";
 import { bookingTypeLabel } from "./templates";
 import type { Booking, BookingPlan } from "./types";
@@ -40,6 +41,15 @@ function scheduler(): { url: string; key: string } | null {
   const url = optionalEnv("SCHEDULER_API_URL")?.replace(/\/+$/, "");
   const key = optionalEnv("SCHEDULER_API_KEY");
   return url && key ? { url, key } : null;
+}
+
+const BEARER = /^Bearer (\S+)$/;
+
+/** True for a call carrying the scheduler's key; false for everyone while no key is set. */
+export function isScheduler(authorization: string | null): boolean {
+  const expected = optionalEnv("SCHEDULER_API_KEY");
+  const given = BEARER.exec(authorization ?? "")?.[1];
+  return !!expected && !!given && safeEqual(given, expected);
 }
 
 async function call(

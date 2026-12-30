@@ -8,7 +8,12 @@ import {
 import { sendBookingReceivedEmail, sendCustomerStatusEmail } from "./email";
 import { getContactFromEnv } from "./env-app";
 import { guestCancelState, type GuestCancelState } from "./guest-cancel";
-import { releaseSpace, reserveSpace, type SpaceOutcome } from "./scheduler";
+import {
+  holdsSpace,
+  releaseSpace,
+  reserveSpace,
+  type SpaceOutcome,
+} from "./scheduler";
 import { dailyLimitBody } from "./templates";
 import type { Booking, BookingStatus } from "./types";
 
@@ -125,4 +130,18 @@ export async function cancelByGuest(
       space,
     },
   };
+}
+
+/** The scheduler cancelled the space itself, so the booking follows: no call back and no email, the scheduler sent its own. Null when nothing changed. */
+export async function cancelByScheduler(id: string): Promise<Booking | null> {
+  const before = await getBooking(id);
+  // Only a confirmed booking of a space holds anything over there.
+  if (!before || before.status !== "confirmed" || !holdsSpace(before.plan)) {
+    return null;
+  }
+  const booking = await cancelOpenBooking(id);
+  if (!booking) return null;
+  await setBookingSpace(id, null);
+  // The name stays on what is returned, so the notice can say which space it was.
+  return { ...booking, space: before.space };
 }

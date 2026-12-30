@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   holdsSpace,
+  isScheduler,
   NO_TIMES_MESSAGE,
   NOT_RELEASED_MESSAGE,
   releaseSpace,
@@ -47,6 +48,34 @@ describe("holdsSpace", () => {
       "call-booth",
     ]);
     expect(holdsSpace(undefined)).toBe(false);
+  });
+});
+
+describe("isScheduler", () => {
+  it("knows the scheduler by its key, sent as a bearer token", () => {
+    vi.stubEnv("SCHEDULER_API_KEY", SCHEDULER_KEY);
+    expect(isScheduler(`Bearer ${SCHEDULER_KEY}`)).toBe(true);
+  });
+
+  it("refuses a wrong key, a bare key, another scheme and no header", () => {
+    vi.stubEnv("SCHEDULER_API_KEY", SCHEDULER_KEY);
+    for (const header of [
+      "Bearer wrong",
+      `Bearer ${SCHEDULER_KEY}x`,
+      SCHEDULER_KEY,
+      `Basic ${SCHEDULER_KEY}`,
+      `Bearer ${SCHEDULER_KEY} extra`,
+      "",
+      null,
+    ]) {
+      expect(isScheduler(header)).toBe(false);
+    }
+  });
+
+  it("refuses everyone while no key is set, an empty bearer included", () => {
+    expect(isScheduler(`Bearer ${SCHEDULER_KEY}`)).toBe(false);
+    expect(isScheduler("Bearer ")).toBe(false);
+    expect(isScheduler("Bearer undefined")).toBe(false);
   });
 });
 
